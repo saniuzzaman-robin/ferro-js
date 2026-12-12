@@ -12,6 +12,8 @@ export interface MarkdownOptions {
   hardbreaks?: boolean
   /** Allow raw HTML blocks/inlines to pass through `comrak` before optional sanitization (default: false). */
   allowRawHtml?: boolean
+  /** Prefix for footnote ids and their `#` links in sanitized GFM output (default: `"user-content-"`). */
+  footnoteIdPrefix?: string
 }
 /**
  * Render Markdown to HTML using `comrak`, optionally sanitized in the same native pass via `ammonia`
