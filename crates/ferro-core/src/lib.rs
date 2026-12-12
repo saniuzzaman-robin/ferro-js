@@ -153,15 +153,21 @@ impl CodedError {
         self
     }
 
-    fn into_js_error(self, env: sys::napi_env) -> Result<Error> {
-        // SAFETY: `env` is the live env handed to `ToNapiValue::to_napi_value` on the JS thread.
-        let env = unsafe { Env::from_raw(env) };
-        let mut obj = env.create_error(Error::from_reason(self.message))?;
+    /// Build the JS `Error` object (with `code` and the extra props) without throwing it, e.g. to
+    /// place it inside a result array.
+    pub fn to_js_object(&self, env: &Env) -> Result<JsObject> {
+        let mut obj = env.create_error(Error::from_reason(self.message.clone()))?;
         obj.set_named_property("code", env.create_string(&self.code)?)?;
         for (name, value) in &self.props {
             obj.set_named_property(name, env.create_string(value)?)?;
         }
-        Ok(Error::from(obj.into_unknown()))
+        Ok(obj)
+    }
+
+    fn into_js_error(self, env: sys::napi_env) -> Result<Error> {
+        // SAFETY: `env` is the live env handed to `ToNapiValue::to_napi_value` on the JS thread.
+        let env = unsafe { Env::from_raw(env) };
+        Ok(Error::from(self.to_js_object(&env)?.into_unknown()))
     }
 }
 
