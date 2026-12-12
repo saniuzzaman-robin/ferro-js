@@ -6,6 +6,12 @@
 export interface HttpClientOptions {
   /** Base URL prepended to relative request paths (e.g. `"https://api.example.com"`). */
   baseUrl?: string
+  /**
+   * Reject absolute request URLs (and stop following redirects) that leave the `baseUrl`
+   * origin, so a caller-supplied URL cannot send your default headers elsewhere (default: false).
+   * Requires `baseUrl`.
+   */
+  restrictToBaseOrigin?: boolean
   /** Default request timeout in milliseconds (default: 30000). */
   timeoutMs?: number
   /** TCP + TLS connect timeout in milliseconds (default: 10000). */
@@ -18,16 +24,36 @@ export interface HttpClientOptions {
   followRedirects?: boolean
   /** Default User-Agent header. */
   userAgent?: string
-  /** Maximum response body size in bytes (protects against OOM from huge responses). */
+  /** Maximum response body size in bytes (default: 52428800 = 50 MB; 0 disables the limit). */
   maxResponseBytes?: number
-  /** Default number of automatic retries on network errors or 429/502/503/504 (default: 0). */
+  /**
+   * Default number of automatic retries on network errors or 429/502/503/504 (default: 0).
+   * Only idempotent methods (GET, HEAD, OPTIONS, PUT, DELETE, TRACE) are retried after the
+   * request may have reached the server unless `retryNonIdempotent` is set; connection
+   * failures are always retried.
+   */
   retries?: number
+  /**
+   * Also retry POST/PATCH after a timeout or a 429/502/503/504 response (default: false).
+   * Only enable this when the endpoint is idempotent (e.g. uses idempotency keys).
+   */
+  retryNonIdempotent?: boolean
   /** Base exponential backoff delay in ms between retries (default: 200). */
   retryDelayMs?: number
+  /** Upper bound for any retry wait, including a server's `Retry-After` (default: 30000). */
+  maxRetryDelayMs?: number
+  /** Send all requests through this proxy (`http://`, `https://`; credentials may be embedded). */
+  proxy?: string
+  /** PEM-encoded CA certificate(s) to trust in addition to the built-in roots. */
+  ca?: string
+  /** Also trust the operating system's certificate store (default: false). */
+  useSystemCerts?: boolean
 }
 export interface HttpRequestOptions {
   method?: string
   url: string
+  /** Query parameters appended to the URL (existing query parameters are kept). */
+  query?: Record<string, string>
   headers?: Record<string, string>
   /** Raw string or JSON body. */
   body?: string
@@ -35,10 +61,15 @@ export interface HttpRequestOptions {
   bodyBuffer?: Buffer
   /** Per-request timeout override in milliseconds. */
   timeoutMs?: number
-  /** Per-request max response body bytes override. */
+  /** Per-request max response body bytes override (0 disables the limit). */
   maxResponseBytes?: number
   /** Per-request retry count override. */
   retries?: number
+  /**
+   * Cancel the request when this `AbortSignal` aborts; the promise rejects with
+   * `code: "ABORT_ERR"`, `name: "AbortError"`.
+   */
+  signal?: AbortSignal
 }
 export interface HttpResponse {
   status: number
@@ -55,6 +86,7 @@ export interface HttpJsonResponse {
   url: string
   headers: Record<string, string>
   setCookies: Array<string>
+  /** The parsed body, or `null` for an empty body / `204 No Content`. */
   data: any
 }
 export interface BatchOptions {
@@ -65,27 +97,39 @@ export interface BatchItemResult {
   index: number
   response?: HttpResponse
   error?: string
+  /** Error code (`HTTP_TIMEOUT`, `HTTP_CONNECT`, `ABORT_ERR`, ...) when `error` is set. */
+  code?: string
 }
 /**
  * Pooled, multi-threaded HTTP/1.1 + HTTP/2 client backed by `reqwest`, `rustls`, and `tokio`.
  * TLS, compression (gzip/brotli/deflate/zstd), retries, JSON parsing, and connection pooling
  * all execute off Node's event loop across Tokio worker threads.
+ *
+ * Failed calls reject with an `Error` carrying a `.code`: `HTTP_TIMEOUT`, `HTTP_CONNECT`,
+ * `HTTP_REQUEST`, `HTTP_MAX_RESPONSE_BYTES`, `HTTP_JSON_PARSE` (with `.status`),
+ * `HTTP_INVALID_URL`, `HTTP_ORIGIN_RESTRICTED`, `ABORT_ERR`, ... URLs in messages never include
+ * credentials or query strings. Non-2xx statuses are not errors: check `ok` / `status`.
  */
 export declare class HttpClient {
   constructor(options?: HttpClientOptions | undefined | null)
   request(options: HttpRequestOptions): Promise<HttpResponse>
-  /** Execute an HTTP request and parse the JSON response directly in Rust off Node's event loop. */
+  /**
+   * Execute an HTTP request and parse the JSON response directly in Rust off Node's event loop.
+   * An empty body or `204` resolves with `data: null`; invalid JSON rejects with
+   * `HTTP_JSON_PARSE` and the HTTP status.
+   */
   requestJson(options: HttpRequestOptions): Promise<HttpJsonResponse>
   get(url: string, headers?: Record<string, string> | undefined | null): Promise<HttpResponse>
   getJson(url: string, headers?: Record<string, string> | undefined | null): Promise<HttpJsonResponse>
-  post(url: string, body?: string | undefined | null, headers?: Record<string, string> | undefined | null): Promise<HttpResponse>
+  post(url: string, body?: string | Buffer | undefined | null, headers?: Record<string, string> | undefined | null): Promise<HttpResponse>
   postJson(url: string, body: any, headers?: Record<string, string> | undefined | null): Promise<HttpJsonResponse>
-  put(url: string, body?: string | undefined | null, headers?: Record<string, string> | undefined | null): Promise<HttpResponse>
-  patch(url: string, body?: string | undefined | null, headers?: Record<string, string> | undefined | null): Promise<HttpResponse>
+  put(url: string, body?: string | Buffer | undefined | null, headers?: Record<string, string> | undefined | null): Promise<HttpResponse>
+  patch(url: string, body?: string | Buffer | undefined | null, headers?: Record<string, string> | undefined | null): Promise<HttpResponse>
   delete(url: string, headers?: Record<string, string> | undefined | null): Promise<HttpResponse>
   /**
    * Execute a batch of HTTP requests in parallel across Tokio's multi-threaded worker pool
-   * with bounded concurrency, preserving input order in the returned array.
+   * with bounded concurrency, preserving input order in the returned array. Each item can carry
+   * its own `signal`; failures are reported per item (`error`, `code`) and never reject the batch.
    */
   requestBatch(requests: Array<HttpRequestOptions>, options?: BatchOptions | undefined | null): Promise<Array<BatchItemResult>>
 }
