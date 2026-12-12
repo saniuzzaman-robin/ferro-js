@@ -310,6 +310,9 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { MongoClient } = nativeBinding
+const { MongoClient, MongoSession, MongoCollection, MongoCursor } = nativeBinding
 
 module.exports.MongoClient = MongoClient
+module.exports.MongoSession = MongoSession
+module.exports.MongoCollection = MongoCollection
+module.exports.MongoCursor = MongoCursor
