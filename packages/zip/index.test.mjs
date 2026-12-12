@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { listZip, unzipFiles, zipFiles } from './index.js';
+import { listZip, unzipFiles, unzipFilesAsync, zipFiles, zipFilesAsync } from './index.js';
 
 test('zipFiles, listZip, and unzipFiles round-trip cleanly', () => {
   const archive = zipFiles([
@@ -35,4 +35,45 @@ test('unzipFiles enforces maxTotalBytes Zip Bomb limit', () => {
   const big = Buffer.alloc(10_000, 'a');
   const archive = zipFiles([{ name: 'big.txt', data: big }]);
   assert.throws(() => unzipFiles(archive, { maxTotalBytes: 1024 }), /maxTotalBytes/);
+});
+
+test('zipFiles rejects ":", Windows reserved names and trailing dots/spaces', () => {
+  for (const name of ['a:b.txt', 'C:/x', 'file.txt:stream', 'CON', 'nul.txt', 'dir/aux.log', 'Com1', 'LPT9.tar.gz', 'trail.', 'dir/trail ']) {
+    assert.throws(() => zipFiles([{ name, data: Buffer.from('x') }]), /Unsafe archive entry path/, name);
+  }
+  // Names that merely contain reserved words are fine.
+  zipFiles([{ name: 'console.txt', data: Buffer.from('x') }, { name: 'dir/./ok.txt', data: Buffer.from('x') }]);
+});
+
+test('mtime and unix mode round-trip through zipFiles, listZip and unzipFiles', () => {
+  const buf = zipFiles([
+    { name: 'a.sh', data: Buffer.from('echo'), mtime: '2026-12-25T10:30:44', mode: 0o755 },
+    { name: 'b.txt', data: Buffer.from('b') },
+  ]);
+  const info = listZip(buf);
+  assert.equal(info[0].mtime, '2026-12-25T10:30:44');
+  assert.equal(info[0].mode & 0o777, 0o755);
+  const [a, b] = unzipFiles(buf);
+  assert.equal(a.mtime, '2026-12-25T10:30:44');
+  assert.equal(a.mode & 0o777, 0o755);
+  assert.equal(typeof b.name, 'string');
+  assert.throws(() => zipFiles([{ name: 'x', data: Buffer.from('x'), mtime: '1970-01-01T00:00:00' }]), /Invalid mtime/);
+  assert.throws(() => zipFiles([{ name: 'x', data: Buffer.from('x'), mtime: 'yesterday' }]), /Invalid mtime/);
+});
+
+test('unzipFiles reads bzip2-compressed entries', () => {
+  const buf = Buffer.from('UEsDBC4AAAAMAOoQjV1RL5pJPQAAAHgAAAAJAAAAaGVsbG8udHh0QlpoOTFBWSZTWeiCaq0AAB2ZgEAAEAASZMAQIAAgpVGjJ6hADDidp8mk2nSYnEwmJifi7kinChIdEE1VoFBLAQIuAy4AAAAMAOoQjV1RL5pJPQAAAHgAAAAJAAAAAAAAAAAAAACAAQAAAABoZWxsby50eHRQSwUGAAAAAAEAAQA3AAAAZAAAAAAA', 'base64');
+  const [entry] = unzipFiles(buf);
+  assert.equal(entry.name, 'hello.txt');
+  assert.equal(entry.data.toString(), 'hello bzip2 '.repeat(10));
+});
+
+test('zipFilesAsync / unzipFilesAsync round-trip and reject unsafe input', async () => {
+  const buf = await zipFilesAsync([{ name: 'a/b.txt', data: Buffer.from('hello') }]);
+  const [entry] = await unzipFilesAsync(buf);
+  assert.equal(entry.name, 'a/b.txt');
+  assert.equal(entry.data.toString(), 'hello');
+  assert.deepEqual(await unzipFilesAsync(buf), unzipFiles(buf));
+  await assert.rejects(zipFilesAsync([{ name: '../x', data: Buffer.from('x') }]), /Zip Slip blocked/);
+  await assert.rejects(unzipFilesAsync(Buffer.from('nope')), /Invalid zip archive/);
 });

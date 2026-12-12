@@ -10,7 +10,8 @@ crate-type = ["cdylib"]
 [dependencies]
 napi.workspace = true
 napi-derive.workspace = true
-zip = { version = "9", default-features = false, features = ["deflate"] }
+ferro-core.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate", "deflate64", "bzip2", "zstd-rs"] }
 
 [build-dependencies]
 napi-build.workspace = true

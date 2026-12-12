@@ -310,8 +310,10 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { zipFiles, listZip, unzipFiles } = nativeBinding
+const { zipFiles, listZip, unzipFiles, zipFilesAsync, unzipFilesAsync } = nativeBinding
 
 module.exports.zipFiles = zipFiles
 module.exports.listZip = listZip
 module.exports.unzipFiles = unzipFiles
+module.exports.zipFilesAsync = zipFilesAsync
+module.exports.unzipFilesAsync = unzipFilesAsync

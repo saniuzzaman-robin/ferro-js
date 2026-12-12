@@ -6,12 +6,26 @@
 export interface ZipEntry {
   name: string
   data: Buffer
+  /**
+   * Modification time as `YYYY-MM-DDTHH:MM:SS` (ZIP stores local time without a zone, 1980-2107).
+   * Optional when zipping; filled in when unzipping if the archive has one.
+   */
+  mtime?: string
+  /**
+   * Unix permission bits (e.g. `0o644`). Optional when zipping; filled in when unzipping
+   * if the archive records them.
+   */
+  mode?: number
 }
 export interface ZipFileInfo {
   name: string
   compressedSize: number
   uncompressedSize: number
   isDir: boolean
+  /** Modification time as `YYYY-MM-DDTHH:MM:SS` (no zone), if the entry has a valid one. */
+  mtime?: string
+  /** Unix permission bits, if the archive records them. */
+  mode?: number
 }
 export interface ZipOptions {
   /** Deflate compression level 0..=9 (0 = stored/no compression, default: 6). */
@@ -29,3 +43,7 @@ export declare function zipFiles(entries: Array<ZipEntry>, options?: ZipOptions 
 export declare function listZip(buffer: Buffer): Array<ZipFileInfo>
 /** Extract all non-directory files from a ZIP buffer with Zip-Slip and Zip-Bomb protection. */
 export declare function unzipFiles(buffer: Buffer, options?: UnzipOptions | undefined | null): Array<ZipEntry>
+/** Async twin of `zipFiles`: compresses on the libuv thread pool. */
+export declare function zipFilesAsync(entries: Array<ZipEntry>, options?: ZipOptions | undefined | null): Promise<Buffer>
+/** Async twin of `unzipFiles`: decompresses on the libuv thread pool. */
+export declare function unzipFilesAsync(buffer: Buffer, options?: UnzipOptions | undefined | null): Promise<Array<ZipEntry>>
