@@ -310,8 +310,8 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { nextCronTimestamp, Queue, QueueWorker } = nativeBinding
+const { QueueWorker, nextCronTimestamp, Queue } = nativeBinding
 
+module.exports.QueueWorker = QueueWorker
 module.exports.nextCronTimestamp = nextCronTimestamp
 module.exports.Queue = Queue
-module.exports.QueueWorker = QueueWorker

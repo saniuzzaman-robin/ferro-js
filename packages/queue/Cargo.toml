@@ -10,11 +10,17 @@ crate-type = ["cdylib"]
 [dependencies]
 napi = { workspace = true, features = ["serde-json", "async", "tokio_rt"] }
 napi-derive.workspace = true
+ferro-core.workspace = true
 serde_json.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
 tokio = { version = "1", features = ["sync", "time", "rt", "macros"] }
 deadpool-redis = { version = "0.23", features = ["rt_tokio_1", "tokio-rustls-comp", "tls-rustls-webpki-roots"] }
 redis = { version = "1", default-features = false, features = ["script"] }
 uuid = { version = "1", features = ["v4"] }
+# Selects the ring crypto provider; without any provider feature rustls panics on the first TLS handshake.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rand = "0.9"
 
 [build-dependencies]
 napi-build.workspace = true

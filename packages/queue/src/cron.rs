@@ -1,5 +1,77 @@
-/// Zero-dependency 5-field cron expression parser & next-occurrence calculator.
+/// 5-field cron expression parser & next-occurrence calculator.
 /// Fields: `minute (0-59) hour (0-23) day-of-month (1-31) month (1-12) day-of-week (0-6, 7=Sun)`.
+/// Evaluated in UTC, a fixed UTC offset, or an IANA time zone (DST-aware).
+use chrono::{LocalResult, NaiveDate, TimeZone};
+use chrono_tz::Tz;
+
+/// The wall clock a cron expression is evaluated in.
+#[derive(Debug, Clone, Copy)]
+pub enum Zone {
+    /// Fixed offset from UTC in minutes (e.g. `360` for UTC+6).
+    Fixed(i32),
+    Iana(Tz),
+}
+
+impl Zone {
+    /// `timezone` (IANA name) and `tz_offset_minutes` are mutually exclusive; neither means UTC.
+    pub fn parse(timezone: Option<&str>, tz_offset_minutes: Option<i32>) -> Result<Self, String> {
+        match (timezone, tz_offset_minutes) {
+            (Some(_), Some(_)) => {
+                Err("Set either timezone or tzOffsetMinutes, not both".to_owned())
+            }
+            (Some(name), None) => name.parse::<Tz>().map(Self::Iana).map_err(|_| {
+                format!("Unknown IANA time zone '{name}' (expected e.g. 'Asia/Dhaka')")
+            }),
+            (None, offset) => {
+                let offset = offset.unwrap_or(0);
+                validate_tz_offset(offset)?;
+                Ok(Self::Fixed(offset))
+            }
+        }
+    }
+
+    /// Wall-clock minute index (minutes since 1970-01-01T00:00 *local*) containing `utc_ms`.
+    fn local_minute(&self, utc_ms: i64) -> Option<i64> {
+        match self {
+            Self::Fixed(offset) => {
+                Some((utc_ms.div_euclid(1000) + i64::from(*offset) * 60).div_euclid(60))
+            }
+            Self::Iana(tz) => {
+                let local = tz.timestamp_millis_opt(utc_ms).single()?.naive_local();
+                Some(local.and_utc().timestamp().div_euclid(60))
+            }
+        }
+    }
+
+    /// UTC instants (ms, ascending) at which the wall clock reads `local_minute`: none inside a
+    /// DST gap, two inside a DST overlap.
+    fn utc_candidates(&self, local_minute: i64) -> Vec<i64> {
+        match self {
+            Self::Fixed(offset) => {
+                vec![(local_minute * 60 - i64::from(*offset) * 60) * 1000]
+            }
+            Self::Iana(tz) => {
+                let day = local_minute.div_euclid(1440);
+                let min_of_day = local_minute.rem_euclid(1440) as u32;
+                let (year, month, dom) = civil_from_days(day);
+                let Some(naive) = NaiveDate::from_ymd_opt(year, month, dom)
+                    .and_then(|d| d.and_hms_opt(min_of_day / 60, min_of_day % 60, 0))
+                else {
+                    return Vec::new();
+                };
+                match tz.from_local_datetime(&naive) {
+                    LocalResult::Single(t) => vec![t.timestamp_millis()],
+                    LocalResult::Ambiguous(a, b) => {
+                        let mut v = vec![a.timestamp_millis(), b.timestamp_millis()];
+                        v.sort_unstable();
+                        v
+                    }
+                    LocalResult::None => Vec::new(),
+                }
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct CronSchedule {
@@ -13,6 +85,9 @@ pub struct CronSchedule {
 }
 
 fn parse_field(field: &str, min: u32, max: u32, map_7_to_0: bool) -> Result<(u64, bool), String> {
+    // Vixie cron: a field that *starts with* `*` (`*`, `*/2`) counts as a wildcard when deciding
+    // whether day-of-month and day-of-week are ANDed or ORed.
+    let star = field.starts_with('*');
     if field == "*" {
         let mut mask = 0u64;
         for v in min..=max {
@@ -78,7 +153,7 @@ fn parse_field(field: &str, min: u32, max: u32, map_7_to_0: bool) -> Result<(u64
     if mask == 0 {
         return Err(format!("Cron field '{field}' matched no values"));
     }
-    Ok((mask, false))
+    Ok((mask, star))
 }
 
 fn civil_from_days(z: i64) -> (i32, u32, u32) {
@@ -135,12 +210,10 @@ impl CronSchedule {
         })
     }
 
-    /// Compute the next fire timestamp (Unix ms) strictly after `after_ms`,
-    /// applying a fixed timezone offset in minutes (e.g., `360` for UTC+6).
-    pub fn next_after_ms(&self, after_ms: i64, tz_offset_min: i32) -> Option<i64> {
-        let offset_secs = i64::from(tz_offset_min) * 60;
-        // Start at the next whole minute strictly after `after_ms`.
-        let mut local_min = (after_ms.div_euclid(1000) + offset_secs).div_euclid(60) + 1;
+    /// Compute the next fire timestamp (Unix ms) strictly after `after_ms` in `zone`.
+    pub fn next_after_ms(&self, after_ms: i64, zone: Zone) -> Option<i64> {
+        // Start at the next whole wall-clock minute strictly after `after_ms`.
+        let mut local_min = zone.local_minute(after_ms)? + 1;
         // Search up to 4 years (~2.1M minutes) to cover leap years safely.
         let max_local_min = local_min + 4 * 366 * 1440;
 
@@ -195,11 +268,19 @@ impl CronSchedule {
             }
             let min_delta = remaining_mins.trailing_zeros();
             let target_local_min = local_min + i64::from(min_delta);
-            if target_local_min <= max_local_min {
-                let utc_secs = target_local_min * 60 - offset_secs;
-                return Some(utc_secs * 1000);
+            if target_local_min > max_local_min {
+                break;
             }
-            break;
+            // A wall-clock minute may not exist (DST gap: skipped) or happen twice (DST overlap:
+            // only the first occurrence after `after_ms` fires).
+            if let Some(utc) = zone
+                .utc_candidates(target_local_min)
+                .into_iter()
+                .find(|&utc| utc > after_ms)
+            {
+                return Some(utc);
+            }
+            local_min = target_local_min + 1;
         }
         None
     }
