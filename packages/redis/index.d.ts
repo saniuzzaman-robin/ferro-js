@@ -6,6 +6,22 @@
 export interface RedisPoolOptions {
   /** Maximum number of pooled connections (default: 16). */
   maxSize?: number
+  /** Give up opening a connection after this many ms (default: 10000; 0 disables). */
+  connectTimeoutMs?: number
+  /**
+   * Give up waiting for a reply after this many ms (default: 30000; 0 disables). Raise or
+   * disable it for blocking commands such as `BLPOP` / `XREAD BLOCK`.
+   */
+  responseTimeoutMs?: number
+  /** Give up waiting for a free pooled connection after this many ms (default: 30000; 0 disables). */
+  poolTimeoutMs?: number
+  /** PEM-encoded CA certificate(s) for `rediss://`. Replaces the built-in Mozilla roots. */
+  ca?: string
+  /**
+   * For `rediss://`, trust the operating system's certificate store instead of the built-in
+   * Mozilla roots (default: false). Combined with `ca`, both are trusted.
+   */
+  useSystemCerts?: boolean
 }
 export interface RateLimitResult {
   allowed: boolean
@@ -13,29 +29,99 @@ export interface RateLimitResult {
   remaining: number
   resetInSeconds: number
 }
+export interface RedisPipelineOptions {
+  /** Run the commands inside `MULTI` / `EXEC` (all or nothing, no interleaving) (default: false). */
+  atomic?: boolean
+  /**
+   * Return a per-command `Error` (with `.code`) in the result array instead of rejecting the
+   * whole call when a command fails (default: false).
+   */
+  ignoreErrors?: boolean
+}
+export interface RedisScanOptions {
+  /** Glob-style `MATCH` pattern (default: all keys). */
+  pattern?: string
+  /** `COUNT` hint: roughly how many keys the server examines per step (default: 100). */
+  count?: number
+  /** Only return keys of this type (`string`, `hash`, `list`, `set`, `zset`, `stream`). */
+  keyType?: string
+}
+export interface RedisMessage {
+  channel: string
+  /** The matching pattern, for `patterns` subscriptions. */
+  pattern?: string
+  payload: string
+}
 /**
- * Multi-threaded pooled async Redis client (`redis://` & TLS `rediss://`) backed by
- * `deadpool-redis` + `tokio`, with native pipelining and atomic Lua rate limiting.
+ * Multi-threaded pooled async Redis client (`redis://` & TLS `rediss://`) backed by a
+ * `deadpool` pool of multiplexed `tokio` connections, with native pipelining and atomic Lua rate
+ * limiting. Add `?protocol=resp3` to the URL for RESP3 replies (maps, sets, doubles, booleans).
+ *
+ * Failed calls reject with an `Error` whose `.code` is the Redis error code (`WRONGTYPE`,
+ * `NOAUTH`, `BUSY`, ...) or a `REDIS_*` code (`REDIS_TIMEOUT`, `REDIS_POOL_TIMEOUT`,
+ * `REDIS_CONNECTION`, `REDIS_BLOCKED_COMMAND`, `REDIS_BINARY`, ...).
  */
 export declare class RedisClient {
   /** Create a pooled Redis client from a `redis://` or `rediss://` URL. */
   static connect(url: string, options?: RedisPoolOptions | undefined | null): RedisClient
   ping(): Promise<string>
   get(key: string): Promise<string | null>
+  /** Like `get`, but returns the raw bytes (for binary or non-UTF-8 values). */
+  getBuffer(key: string): Promise<Buffer | null>
   set(key: string, value: string, ttlSeconds?: number | undefined | null): Promise<void>
+  /** Like `set`, but stores raw bytes. */
+  setBuffer(key: string, value: Buffer, ttlSeconds?: number | undefined | null): Promise<void>
   del(keys: Array<string>): Promise<number>
   exists(key: string): Promise<boolean>
   expire(key: string, seconds: number): Promise<boolean>
   ttl(key: string): Promise<number>
-  mget(keys: Array<string>): Promise<Array<string | undefined | null>>
+  mget(keys: Array<string>): Promise<Array<string | null>>
   incrBy(key: string, delta: number): Promise<number>
   hgetall(key: string): Promise<Record<string, string>>
-  /** Atomic single-round-trip fixed-window rate limiter implemented via Lua in Redis. */
+  /**
+   * Atomic single-round-trip fixed-window rate limiter implemented via Lua in Redis (cached
+   * on the server with `EVALSHA`).
+   */
   rateLimit(key: string, limit: number, windowSeconds: number): Promise<RateLimitResult>
-  /** Execute any raw Redis command (e.g. `["HSET", "user:1", "name", "Alice"]`). */
+  /**
+   * Execute any raw Redis command (e.g. `["HSET", "user:1", "name", "Alice"]`). Commands that
+   * change per-connection state (`SELECT`, `MULTI`, `WATCH`, `SUBSCRIBE`, `MONITOR`, `AUTH`,
+   * `CLIENT SETNAME`, ...) are rejected with `REDIS_BLOCKED_COMMAND`. Values that are not valid
+   * UTF-8 reject with `REDIS_BINARY`; use `commandBuffer` for those.
+   */
   command(args: Array<string>): Promise<any>
-  /** Execute a batch of commands in a single network pipeline round-trip on Tokio. */
-  pipeline(commands: Array<Array<string>>): Promise<Array<any>>
+  /** Like `command`, but arguments may be Buffers and string replies come back as Buffers. */
+  commandBuffer(args: Array<string | Buffer>): Promise<any>
+  /**
+   * Execute a batch of commands in a single network round trip. By default the first failing
+   * command rejects the call (`commandIndex` tells which); with `ignoreErrors` failures appear
+   * as `Error` objects in the result array. With `atomic` the batch runs in `MULTI`/`EXEC`.
+   */
+  pipeline(commands: Array<Array<string>>, options?: RedisPipelineOptions | undefined | null): Promise<any[]>
+  /**
+   * Iterate keys with `SCAN` without loading them all at once: call `next()` until it resolves
+   * to `null`. Batches may be empty and may repeat a key (SCAN guarantees).
+   */
+  scan(options?: RedisScanOptions | undefined | null): RedisScanner
+  /**
+   * Subscribe to channels (and optionally glob `patterns`) on a dedicated connection. The
+   * callback gets `(err, message)`; an `err` means the subscription connection was lost and no
+   * more messages will arrive. `await subscription.ready()` to know SUBSCRIBE was confirmed, and
+   * call `subscription.close()` to stop (the process stays alive while a subscription is open).
+   */
+  subscribe(channels: Array<string>, callback: (err: Error | null, message: RedisMessage) => void, patterns?: Array<string> | undefined | null): RedisSubscription
   /** Close the connection pool and release idle connections. */
   close(): void
+}
+/** An active pub/sub subscription (see `RedisClient.subscribe`). */
+export declare class RedisSubscription {
+  /** Resolves once the server confirmed every SUBSCRIBE / PSUBSCRIBE; rejects if it failed. */
+  ready(): Promise<void>
+  /** Stop the subscription and release its connection. */
+  close(): void
+}
+/** Cursor over `SCAN` results (see `RedisClient.scan`). */
+export declare class RedisScanner {
+  /** The next batch of keys, or `null` when the scan is complete. */
+  next(): Promise<string[] | null>
 }

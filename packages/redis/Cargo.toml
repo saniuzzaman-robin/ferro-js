@@ -8,10 +8,15 @@ license.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-napi = { workspace = true, features = ["serde-json", "async", "tokio_rt"] }
+napi = { workspace = true, features = ["async", "tokio_rt"] }
 napi-derive.workspace = true
-serde_json.workspace = true
-deadpool-redis = { version = "0.23", features = ["rt_tokio_1", "tokio-rustls-comp", "tls-rustls-webpki-roots"] }
+ferro-core.workspace = true
+futures = "0.3"
+deadpool = { version = "0.13", default-features = false, features = ["managed", "rt_tokio_1"] }
+rustls-native-certs = "0.8"
+# Selects the ring crypto provider; without any provider feature rustls panics on the first TLS handshake.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+deadpool-redis = { version = "0.23", features = ["rt_tokio_1", "script", "tokio-rustls-comp", "tls-rustls-webpki-roots"] }
 
 [build-dependencies]
 napi-build.workspace = true

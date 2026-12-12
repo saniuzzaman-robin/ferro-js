@@ -310,6 +310,8 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { RedisClient } = nativeBinding
+const { RedisClient, RedisSubscription, RedisScanner } = nativeBinding
 
 module.exports.RedisClient = RedisClient
+module.exports.RedisSubscription = RedisSubscription
+module.exports.RedisScanner = RedisScanner
