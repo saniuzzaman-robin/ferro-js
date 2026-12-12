@@ -17,8 +17,8 @@ test('sanitizeHtml respects custom allowedTags and allowedAttributes', () => {
   assert.equal(clean, 'hi<a href="https://example.com" rel="nofollow">go</a>');
 });
 
-test('HtmlSanitizer reusable instance cleans repeatedly', () => {
-  const sanitizer = new HtmlSanitizer({ allowedTags: ['b'] });
-  assert.equal(sanitizer.clean('<b>one</b><script>x</script>'), '<b>one</b>');
+test('HtmlSanitizer reusable instance cleans repeatedly with addTags and genericAttributes', () => {
+  const sanitizer = new HtmlSanitizer({ allowedTags: ['b'], genericAttributes: ['class'] });
+  assert.equal(sanitizer.clean('<b class="hi" onclick="x()">one</b><script>x</script>'), '<b class="hi">one</b>');
   assert.equal(sanitizer.clean('<i>two</i><b>three</b>'), 'two<b>three</b>');
 });

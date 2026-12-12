@@ -20,6 +20,8 @@ pub struct PageMetadata {
     pub title: Option<String>,
     pub description: Option<String>,
     pub canonical: Option<String>,
+    pub lang: Option<String>,
+    pub favicon: Option<String>,
     pub og: HashMap<String, String>,
     pub twitter: HashMap<String, String>,
 }
@@ -31,6 +33,20 @@ pub struct RewriteRule {
     pub set_attrs: Option<HashMap<String, String>>,
     pub remove_attrs: Option<Vec<String>>,
     pub set_inner_text: Option<String>,
+    pub set_inner_html: Option<String>,
+}
+
+fn normalize_ws(chunks: impl Iterator<Item = impl AsRef<str>>) -> String {
+    let mut out = String::new();
+    for chunk in chunks {
+        for word in chunk.as_ref().split_whitespace() {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(word);
+        }
+    }
+    out
 }
 
 /// Query elements matching a CSS selector and return their tag, text, inner HTML, and attributes.
@@ -61,43 +77,75 @@ pub fn query_selector_all(html: String, selector: String) -> Result<Vec<HtmlElem
     Ok(results)
 }
 
-/// Extract concatenated text from the document or from elements matching an optional CSS selector.
+/// Extract text from the document or from elements matching an optional CSS selector.
+/// Collapses whitespace cleanly between text nodes when `normalizeWhitespace` is true (default: false).
 #[napi]
-pub fn extract_text(html: String, selector: Option<String>) -> Result<String> {
+pub fn extract_text(
+    html: String,
+    selector: Option<String>,
+    normalize_whitespace: Option<bool>,
+) -> Result<String> {
     let document = Html::parse_document(&html);
+    let norm = normalize_whitespace.unwrap_or(false);
     match selector {
-        None => Ok(document.root_element().text().collect::<Vec<_>>().join("")),
+        None => {
+            if norm {
+                Ok(normalize_ws(document.root_element().text()))
+            } else {
+                Ok(document.root_element().text().collect::<Vec<_>>().join(""))
+            }
+        }
         Some(sel) => {
             let parsed = Selector::parse(&sel)
                 .map_err(|e| Error::from_reason(format!("Invalid CSS selector '{sel}': {e:?}")))?;
-            let text = document
-                .select(&parsed)
-                .flat_map(|el| el.text())
-                .collect::<Vec<_>>()
-                .join("");
-            Ok(text)
+            if norm {
+                Ok(normalize_ws(document.select(&parsed).flat_map(|el| el.text())))
+            } else {
+                Ok(document
+                    .select(&parsed)
+                    .flat_map(|el| el.text())
+                    .collect::<Vec<_>>()
+                    .join(""))
+            }
         }
     }
 }
 
-/// Extract `<title>`, `<meta name="description">`, canonical link, OpenGraph (`og:*`), and Twitter Card tags.
+/// Extract `<title>`, `<meta name="description">`, canonical link, `lang`, favicon, OpenGraph (`og:*`), and Twitter Card tags.
 #[napi]
 pub fn extract_metadata(html: String) -> Result<PageMetadata> {
     let document = Html::parse_document(&html);
 
+    let html_sel = Selector::parse("html").map_err(|e| Error::from_reason(format!("{e:?}")))?;
     let title_sel = Selector::parse("title").map_err(|e| Error::from_reason(format!("{e:?}")))?;
     let meta_sel = Selector::parse("meta").map_err(|e| Error::from_reason(format!("{e:?}")))?;
     let canonical_sel = Selector::parse("link[rel='canonical']")
         .map_err(|e| Error::from_reason(format!("{e:?}")))?;
+    let icon_sel = Selector::parse("link[rel~='icon']")
+        .map_err(|e| Error::from_reason(format!("{e:?}")))?;
+
+    let lang = document
+        .select(&html_sel)
+        .next()
+        .and_then(|el| el.value().attr("lang"))
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
 
     let title = document
         .select(&title_sel)
         .next()
-        .map(|el| el.text().collect::<Vec<_>>().join("").trim().to_owned())
+        .map(|el| normalize_ws(el.text()))
         .filter(|s| !s.is_empty());
 
     let canonical = document
         .select(&canonical_sel)
+        .next()
+        .and_then(|el| el.value().attr("href"))
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+
+    let favicon = document
+        .select(&icon_sel)
         .next()
         .and_then(|el| el.value().attr("href"))
         .map(|s| s.trim().to_owned())
@@ -131,6 +179,8 @@ pub fn extract_metadata(html: String) -> Result<PageMetadata> {
         title,
         description,
         canonical,
+        lang,
+        favicon,
         og,
         twitter,
     })
@@ -149,6 +199,7 @@ pub fn rewrite_html(html: String, rules: Vec<RewriteRule>) -> Result<String> {
         let set_attrs = rule.set_attrs;
         let remove_attrs = rule.remove_attrs;
         let set_inner_text = rule.set_inner_text;
+        let set_inner_html = rule.set_inner_html;
 
         let handler = ElementContentHandlers::default().element(move |el: &mut Element| {
             if remove {
@@ -165,7 +216,9 @@ pub fn rewrite_html(html: String, rules: Vec<RewriteRule>) -> Result<String> {
                     el.set_attribute(name, val)?;
                 }
             }
-            if let Some(text) = &set_inner_text {
+            if let Some(inner_html) = &set_inner_html {
+                el.set_inner_content(inner_html, ContentType::Html);
+            } else if let Some(text) = &set_inner_text {
                 el.set_inner_content(text, ContentType::Text);
             }
             Ok(())

@@ -1,10 +1,16 @@
+use std::io::Cursor;
+
 use fast_qr::convert::image::ImageBuilder;
 use fast_qr::convert::svg::SvgBuilder;
-use fast_qr::convert::Builder;
+use fast_qr::convert::{Builder, Color};
 use fast_qr::qr::QRBuilder;
 use fast_qr::ECL;
+use image::{ImageReader, Limits};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
+
+const MAX_DECODE_DIMENSION: u32 = 8192;
+const MAX_DECODE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
 
 #[napi(object)]
 pub struct QrOptions {
@@ -14,6 +20,10 @@ pub struct QrOptions {
     pub size: Option<u32>,
     /// Quiet-zone margin in modules (default: 4).
     pub margin: Option<u32>,
+    /// Foreground module color as hex (e.g. `"#000000"`).
+    pub dark_color: Option<String>,
+    /// Background color as hex (e.g. `"#ffffff"` or `"#ffffff00"` for transparent).
+    pub light_color: Option<String>,
 }
 
 fn parse_ecl(value: Option<&str>) -> Result<ECL> {
@@ -28,6 +38,17 @@ fn parse_ecl(value: Option<&str>) -> Result<ECL> {
     }
 }
 
+fn parse_hex_color(hex: &str, name: &str) -> Result<Color> {
+    let trimmed = hex.trim().trim_start_matches('#');
+    let valid_len = trimmed.len() == 6 || trimmed.len() == 8;
+    if !valid_len || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(Error::from_reason(format!(
+            "Invalid {name} '{hex}' (expected #RRGGBB or #RRGGBBAA)"
+        )));
+    }
+    Ok(Color::from(format!("#{trimmed}")))
+}
+
 /// Generate a QR code as an SVG string.
 #[napi]
 pub fn generate_qr_svg(content: String, options: Option<QrOptions>) -> Result<String> {
@@ -39,7 +60,16 @@ pub fn generate_qr_svg(content: String, options: Option<QrOptions>) -> Result<St
         .build()
         .map_err(|e| Error::from_reason(format!("Failed to build QR code: {e:?}")))?;
 
-    Ok(SvgBuilder::default().margin(margin).to_str(&qr))
+    let mut builder = SvgBuilder::default();
+    builder.margin(margin);
+    if let Some(dark) = options.as_ref().and_then(|o| o.dark_color.as_deref()) {
+        builder.module_color(parse_hex_color(dark, "darkColor")?);
+    }
+    if let Some(light) = options.as_ref().and_then(|o| o.light_color.as_deref()) {
+        builder.background_color(parse_hex_color(light, "lightColor")?);
+    }
+
+    Ok(builder.to_str(&qr))
 }
 
 /// Generate a QR code as a PNG buffer.
@@ -57,19 +87,38 @@ pub fn generate_qr_png(content: String, options: Option<QrOptions>) -> Result<Bu
         .build()
         .map_err(|e| Error::from_reason(format!("Failed to build QR code: {e:?}")))?;
 
-    let bytes = ImageBuilder::default()
-        .margin(margin)
-        .fit_width(size)
+    let mut builder = ImageBuilder::default();
+    builder.margin(margin).fit_width(size);
+    if let Some(dark) = options.as_ref().and_then(|o| o.dark_color.as_deref()) {
+        builder.module_color(parse_hex_color(dark, "darkColor")?);
+    }
+    if let Some(light) = options.as_ref().and_then(|o| o.light_color.as_deref()) {
+        builder.background_color(parse_hex_color(light, "lightColor")?);
+    }
+
+    let bytes = builder
         .to_bytes(&qr)
         .map_err(|e| Error::from_reason(format!("Failed to render QR PNG: {e:?}")))?;
 
     Ok(Buffer::from(bytes))
 }
 
-/// Decode all QR codes found inside a PNG, JPEG, or WebP image buffer.
+/// Decode all QR codes found inside a PNG, JPEG, or WebP image buffer,
+/// with strict dimension & memory limits to guard against decompression bombs.
 #[napi]
 pub fn decode_qr(buffer: Buffer) -> Result<Vec<String>> {
-    let img = image::load_from_memory(buffer.as_ref())
+    let mut reader = ImageReader::new(Cursor::new(buffer.as_ref()))
+        .with_guessed_format()
+        .map_err(|e| Error::from_reason(format!("Failed to identify image format: {e}")))?;
+
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_DIMENSION);
+    limits.max_image_height = Some(MAX_DECODE_DIMENSION);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC_BYTES);
+    reader.limits(limits);
+
+    let img = reader
+        .decode()
         .map_err(|e| Error::from_reason(format!("Failed to decode image buffer: {e}")))?
         .to_luma8();
 

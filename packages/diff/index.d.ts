@@ -22,11 +22,20 @@ export interface UnifiedDiffOptions {
   /** Diff algorithm: `"myers"` (default), `"patience"`, or `"lcs"`. */
   algorithm?: string
 }
+export interface DiffStats {
+  insertions: number
+  deletions: number
+  equal: number
+  /** Similarity ratio between 0.0 and 1.0. */
+  similarity: number
+}
 /** Compute a line-by-line diff between two strings. */
 export declare function diffLines(oldText: string, newText: string, options?: DiffOptions | undefined | null): Array<DiffChunk>
 /** Compute a word-by-word diff between two strings. */
 export declare function diffWords(oldText: string, newText: string, options?: DiffOptions | undefined | null): Array<DiffChunk>
 /** Compute a character-by-character diff between two strings. */
 export declare function diffChars(oldText: string, newText: string, options?: DiffOptions | undefined | null): Array<DiffChunk>
+/** Compute line-level diff statistics (insertions, deletions, unchanged lines, and similarity 0..1). */
+export declare function diffStats(oldText: string, newText: string, options?: DiffOptions | undefined | null): DiffStats
 /** Generate a standard unified diff string (like `diff -u`). */
 export declare function unifiedDiff(oldText: string, newText: string, options?: UnifiedDiffOptions | undefined | null): string

@@ -27,6 +27,7 @@ test('querySelectorAll and extractText parse HTML with CSS selectors', () => {
   assert.equal(links[0].text, 'Docs');
   assert.equal(links[0].attrs.href, '/docs');
   assert.equal(extractText(sampleHtml, 'h1'), 'Hello');
+  assert.equal(extractText('<p>Hello</p><p>World</p>', undefined, true), 'Hello World');
 });
 
 test('extractMetadata pulls title, description, canonical, og, and twitter tags', () => {

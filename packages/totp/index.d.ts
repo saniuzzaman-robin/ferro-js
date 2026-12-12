@@ -6,7 +6,7 @@
 export interface TotpOptions {
   /** Hash algorithm: `"SHA1"` (default), `"SHA256"`, or `"SHA512"`. */
   algorithm?: string
-  /** Number of digits: 6 (default) or 8. */
+  /** Number of digits: 6 (default) to 8. */
   digits?: number
   /** Allowed time-step skew on each side during verification (default: 1). */
   skew?: number
@@ -14,6 +14,12 @@ export interface TotpOptions {
   step?: number
   /** Optional Unix timestamp in seconds (defaults to current system time). */
   timestamp?: number
+}
+export interface HotpOptions {
+  /** Hash algorithm: `"SHA1"` (default), `"SHA256"`, or `"SHA512"`. */
+  algorithm?: string
+  /** Number of digits: 6 (default) to 8. */
+  digits?: number
 }
 export interface OtpAuthOptions {
   secret: string
@@ -23,11 +29,18 @@ export interface OtpAuthOptions {
   digits?: number
   step?: number
 }
-/** Generate a cryptographically random Base32-encoded TOTP secret (160-bit RFC 4226 standard). */
-export declare function generateSecret(): string
-/** Generate the current (or timestamp-specified) TOTP code for a Base32 secret. */
+/** Generate a cryptographically random Base32-encoded secret (default: 20 bytes / 160-bit, range 16..=64). */
+export declare function generateSecret(numBytes?: number | undefined | null): string
+/** Generate an RFC 4226 HOTP code for a Base32 secret and counter. */
+export declare function generateHotp(secretBase32: string, counter: number, options?: HotpOptions | undefined | null): string
+/** Generate an RFC 6238 TOTP code for a Base32 secret. */
 export declare function generateTotp(secretBase32: string, options?: TotpOptions | undefined | null): string
-/** Verify a user-supplied TOTP code against a Base32 secret (respecting `skew` window). */
+/**
+ * Verify a TOTP code in constant time and return the matched time-step delta (e.g. `-1`, `0`, `+1`),
+ * or `null` if invalid. Useful for preventing code replay attacks.
+ */
+export declare function verifyTotpDelta(secretBase32: string, token: string, options?: TotpOptions | undefined | null): number | null
+/** Verify a user-supplied TOTP code in constant time against a Base32 secret. */
 export declare function verifyTotp(secretBase32: string, token: string, options?: TotpOptions | undefined | null): boolean
-/** Build an `otpauth://totp/...` URI suitable for QR code enrollment in authenticator apps. */
+/** Build an RFC-compliant `otpauth://totp/...` URI for QR enrollment in authenticator apps. */
 export declare function buildOtpAuthUrl(options: OtpAuthOptions): string

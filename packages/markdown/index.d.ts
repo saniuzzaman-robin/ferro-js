@@ -6,12 +6,15 @@
 export interface MarkdownOptions {
   /** Sanitize output HTML with `ammonia` to prevent XSS (default: true). */
   sanitize?: boolean
-  /** Enable GitHub Flavored Markdown extensions: tables, strikethrough, autolink, tasklists (default: true). */
+  /** Enable GitHub Flavored Markdown extensions: tables, strikethrough, autolink, tasklists, footnotes (default: true). */
   gfm?: boolean
   /** Render soft line breaks as `<br>` (default: false). */
   hardbreaks?: boolean
   /** Allow raw HTML blocks/inlines to pass through `comrak` before optional sanitization (default: false). */
   allowRawHtml?: boolean
 }
-/** Render Markdown to HTML using `comrak`, optionally sanitized in the same native pass via `ammonia`. */
+/**
+ * Render Markdown to HTML using `comrak`, optionally sanitized in the same native pass via `ammonia`
+ * while safely preserving GFM tasklist checkboxes and fenced code-block language classes.
+ */
 export declare function renderMarkdown(input: string, options?: MarkdownOptions | undefined | null): string

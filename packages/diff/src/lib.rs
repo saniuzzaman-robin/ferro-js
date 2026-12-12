@@ -27,6 +27,15 @@ pub struct UnifiedDiffOptions {
     pub algorithm: Option<String>,
 }
 
+#[napi(object)]
+pub struct DiffStats {
+    pub insertions: u32,
+    pub deletions: u32,
+    pub equal: u32,
+    /// Similarity ratio between 0.0 and 1.0.
+    pub similarity: f64,
+}
+
 fn parse_algorithm(name: Option<&str>) -> Result<Algorithm> {
     match name {
         None | Some("myers") => Ok(Algorithm::Myers),
@@ -96,6 +105,37 @@ pub fn diff_chars(
         .algorithm(algo)
         .diff_chars(&old_text, &new_text);
     Ok(collect_chunks(diff))
+}
+
+/// Compute line-level diff statistics (insertions, deletions, unchanged lines, and similarity 0..1).
+#[napi]
+pub fn diff_stats(
+    old_text: String,
+    new_text: String,
+    options: Option<DiffOptions>,
+) -> Result<DiffStats> {
+    let algo = parse_algorithm(options.as_ref().and_then(|o| o.algorithm.as_deref()))?;
+    let diff = TextDiff::configure()
+        .algorithm(algo)
+        .diff_lines(&old_text, &new_text);
+
+    let mut insertions = 0u32;
+    let mut deletions = 0u32;
+    let mut equal = 0u32;
+    for change in diff.iter_all_changes() {
+        match change.tag() {
+            ChangeTag::Insert => insertions += 1,
+            ChangeTag::Delete => deletions += 1,
+            ChangeTag::Equal => equal += 1,
+        }
+    }
+
+    Ok(DiffStats {
+        insertions,
+        deletions,
+        equal,
+        similarity: f64::from(diff.ratio()),
+    })
 }
 
 /// Generate a standard unified diff string (like `diff -u`).

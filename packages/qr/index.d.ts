@@ -10,10 +10,17 @@ export interface QrOptions {
   size?: number
   /** Quiet-zone margin in modules (default: 4). */
   margin?: number
+  /** Foreground module color as hex (e.g. `"#000000"`). */
+  darkColor?: string
+  /** Background color as hex (e.g. `"#ffffff"` or `"#ffffff00"` for transparent). */
+  lightColor?: string
 }
 /** Generate a QR code as an SVG string. */
 export declare function generateQrSvg(content: string, options?: QrOptions | undefined | null): string
 /** Generate a QR code as a PNG buffer. */
 export declare function generateQrPng(content: string, options?: QrOptions | undefined | null): Buffer
-/** Decode all QR codes found inside a PNG, JPEG, or WebP image buffer. */
+/**
+ * Decode all QR codes found inside a PNG, JPEG, or WebP image buffer,
+ * with strict dimension & memory limits to guard against decompression bombs.
+ */
 export declare function decodeQr(buffer: Buffer): Array<string>

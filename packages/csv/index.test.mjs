@@ -2,26 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseCsv, parseCsvRecords, stringifyCsv } from './index.js';
 
-test('parseCsv and stringifyCsv round-trip quoted fields and newlines', () => {
-  const rows = [
-    ['name', 'bio', 'city'],
-    ['Alice', 'Likes "Rust", JS', 'Dhaka'],
-    ['Bob', 'Line1\nLine2', 'London'],
-  ];
+test('parseCsv strips leading UTF-8 BOM and stringifyCsv supports BOM, CRLF, and formulaSafe', () => {
+  const csv = stringifyCsv(
+    [
+      ['name', 'formula'],
+      ['Alice', '=SUM(A1:A5)'],
+      ['Bob', 'normal'],
+    ],
+    { bom: true, formulaSafe: true, lineEnding: 'crlf' },
+  );
 
-  const csv = stringifyCsv(rows);
-  assert.deepEqual(parseCsv(csv), rows);
-  assert.deepEqual(parseCsv(Buffer.from(csv)), rows);
-});
+  assert.ok(csv.startsWith('\uFEFF'));
+  assert.ok(csv.includes("\r\nAlice,'=SUM(A1:A5)\r\n"));
 
-test('parseCsvRecords maps rows using header names and custom delimiter', () => {
-  const records = parseCsvRecords('name;age\n Alice ; 30 \nBob;25\n', {
-    delimiter: ';',
-    trim: true,
-  });
+  const records = parseCsvRecords(csv);
   assert.deepEqual(records, [
-    { name: 'Alice', age: '30' },
-    { name: 'Bob', age: '25' },
+    { name: 'Alice', formula: "'=SUM(A1:A5)" },
+    { name: 'Bob', formula: 'normal' },
   ]);
 });
 

@@ -39,8 +39,22 @@ pub struct UnzipOptions {
 }
 
 fn validate_safe_entry_path(name: &str) -> Result<()> {
-    if name.is_empty() || name.contains('\0') {
-        return Err(Error::from_reason(format!("Invalid archive entry path: '{name}'")));
+    if name.is_empty() || name.contains('\0') || name.contains('\\') {
+        return Err(Error::from_reason(format!(
+            "Unsafe archive entry path (Zip Slip blocked): '{name}'"
+        )));
+    }
+    if name.starts_with('/') {
+        return Err(Error::from_reason(format!(
+            "Unsafe archive entry path (Zip Slip blocked): '{name}'"
+        )));
+    }
+    for segment in name.split('/') {
+        if segment == ".." || (segment.len() >= 2 && segment.as_bytes()[1] == b':') {
+            return Err(Error::from_reason(format!(
+                "Unsafe archive entry path (Zip Slip blocked): '{name}'"
+            )));
+        }
     }
     let path = Path::new(name);
     for component in path.components() {

@@ -13,6 +13,8 @@ export interface PageMetadata {
   title?: string
   description?: string
   canonical?: string
+  lang?: string
+  favicon?: string
   og: Record<string, string>
   twitter: Record<string, string>
 }
@@ -22,12 +24,16 @@ export interface RewriteRule {
   setAttrs?: Record<string, string>
   removeAttrs?: Array<string>
   setInnerText?: string
+  setInnerHtml?: string
 }
 /** Query elements matching a CSS selector and return their tag, text, inner HTML, and attributes. */
 export declare function querySelectorAll(html: string, selector: string): Array<HtmlElement>
-/** Extract concatenated text from the document or from elements matching an optional CSS selector. */
-export declare function extractText(html: string, selector?: string | undefined | null): string
-/** Extract `<title>`, `<meta name="description">`, canonical link, OpenGraph (`og:*`), and Twitter Card tags. */
+/**
+ * Extract text from the document or from elements matching an optional CSS selector.
+ * Collapses whitespace cleanly between text nodes when `normalizeWhitespace` is true (default: false).
+ */
+export declare function extractText(html: string, selector?: string | undefined | null, normalizeWhitespace?: boolean | undefined | null): string
+/** Extract `<title>`, `<meta name="description">`, canonical link, `lang`, favicon, OpenGraph (`og:*`), and Twitter Card tags. */
 export declare function extractMetadata(html: string): PageMetadata
 /** Stream-rewrite HTML using Cloudflare's `lol_html` engine with declarative CSS selector rules. */
 export declare function rewriteHtml(html: string, rules: Array<RewriteRule>): string

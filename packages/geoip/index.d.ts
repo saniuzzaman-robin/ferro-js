@@ -18,16 +18,33 @@ export interface CityLookup {
   longitude?: number
   timeZone?: string
 }
+export interface AsnLookup {
+  autonomousSystemNumber?: number
+  autonomousSystemOrganization?: string
+}
+export interface GeoIpMetadata {
+  /** Unix timestamp in seconds when the database was built. */
+  buildEpoch: number
+  databaseType: string
+  ipVersion: number
+  nodeCount: number
+}
 /** Zero-V8-heap MaxMind `.mmdb` reader held in native Rust memory. */
 export declare class GeoIpReader {
   /** Open a MaxMind `.mmdb` file from disk into Rust memory. */
   static openFile(path: string): GeoIpReader
   /** Load a MaxMind `.mmdb` database from a Node `Buffer`. */
   static fromBuffer(buffer: Buffer): GeoIpReader
+  /** Unix timestamp (seconds) when the loaded `.mmdb` database was built. */
+  get buildEpoch(): number
+  /** Full metadata of the loaded `.mmdb` database. */
+  get metadata(): GeoIpMetadata
   /** Look up country information for an IPv4 or IPv6 address. */
   lookupCountry(ip: string): CountryLookup | null
   /** Look up city & geolocation information for an IPv4 or IPv6 address. */
   lookupCity(ip: string): CityLookup | null
+  /** Look up ASN information (for GeoLite2-ASN databases). */
+  lookupAsn(ip: string): AsnLookup | null
   /** Look up the raw decoded MMDB record as JSON (works for Country, City, ASN, or custom MMDBs). */
   lookupRaw(ip: string): any | null
 }

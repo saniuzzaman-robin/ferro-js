@@ -1,16 +1,18 @@
 use std::collections::HashMap;
 
-use csv::{ReaderBuilder, Trim, WriterBuilder};
+use csv::{ReaderBuilder, Terminator, Trim, WriterBuilder};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
+const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
+
 #[napi(object)]
 pub struct CsvParseOptions {
-    /// Single ASCII delimiter byte (default: `","`).
+    /// Single ASCII delimiter byte (default: `,`).
     pub delimiter: Option<String>,
     /// Single ASCII quote byte (default: double quote).
     pub quote: Option<String>,
-    /// Optional single ASCII comment prefix byte (e.g. `"#"`).
+    /// Optional single ASCII comment prefix byte (e.g. `#`).
     pub comment: Option<String>,
     /// Allow rows with different column counts (default: false).
     pub flexible: Option<bool>,
@@ -20,10 +22,29 @@ pub struct CsvParseOptions {
 
 #[napi(object)]
 pub struct CsvStringifyOptions {
-    /// Single ASCII delimiter byte (default: `","`).
+    /// Single ASCII delimiter byte (default: `,`).
     pub delimiter: Option<String>,
     /// Single ASCII quote byte (default: double quote).
     pub quote: Option<String>,
+    /// Prepend a UTF-8 BOM so Excel opens non-ASCII text cleanly (default: false).
+    pub bom: Option<bool>,
+    /// Neutralize spreadsheet formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`) with a leading `'` (default: false).
+    pub formula_safe: Option<bool>,
+    /// Line ending: `"lf"` (default) or `"crlf"`.
+    pub line_ending: Option<String>,
+}
+
+#[inline]
+fn strip_bom(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(UTF8_BOM).unwrap_or(bytes)
+}
+
+#[inline]
+fn is_formula_start(s: &str) -> bool {
+    matches!(
+        s.as_bytes().first(),
+        Some(b'=' | b'+' | b'-' | b'@' | b'\t' | b'\r')
+    )
 }
 
 fn parse_ascii_byte(value: Option<&str>, name: &str, default: u8) -> Result<u8> {
@@ -69,12 +90,15 @@ fn build_reader<'a>(
         builder.trim(Trim::All);
     }
 
-    Ok(builder.from_reader(input))
+    Ok(builder.from_reader(strip_bom(input)))
 }
 
-/// Parse CSV text into a 2D array of strings (including any header row).
+/// Parse CSV text or Buffer (auto-stripping any leading UTF-8 BOM) into a 2D array of strings.
 #[napi]
-pub fn parse_csv(input: Either<String, Buffer>, options: Option<CsvParseOptions>) -> Result<Vec<Vec<String>>> {
+pub fn parse_csv(
+    input: Either<String, Buffer>,
+    options: Option<CsvParseOptions>,
+) -> Result<Vec<Vec<String>>> {
     let bytes: &[u8] = match &input {
         Either::A(s) => s.as_bytes(),
         Either::B(b) => b.as_ref(),
@@ -95,7 +119,7 @@ pub fn parse_csv(input: Either<String, Buffer>, options: Option<CsvParseOptions>
     Ok(rows)
 }
 
-/// Parse CSV text using the first row as object keys, returning an array of records.
+/// Parse CSV text using the first row as object keys (auto-stripping any leading UTF-8 BOM).
 #[napi]
 pub fn parse_csv_records(
     input: Either<String, Buffer>,
@@ -130,7 +154,10 @@ pub fn parse_csv_records(
 
 /// Serialize a 2D array of strings into RFC 4180 CSV text.
 #[napi]
-pub fn stringify_csv(rows: Vec<Vec<String>>, options: Option<CsvStringifyOptions>) -> Result<String> {
+pub fn stringify_csv(
+    rows: Vec<Vec<String>>,
+    options: Option<CsvStringifyOptions>,
+) -> Result<String> {
     let delimiter = parse_ascii_byte(
         options.as_ref().and_then(|o| o.delimiter.as_deref()),
         "delimiter",
@@ -141,22 +168,58 @@ pub fn stringify_csv(rows: Vec<Vec<String>>, options: Option<CsvStringifyOptions
         "quote",
         b'"',
     )?;
+    let bom = options.as_ref().and_then(|o| o.bom).unwrap_or(false);
+    let formula_safe = options
+        .as_ref()
+        .and_then(|o| o.formula_safe)
+        .unwrap_or(false);
+    let terminator = match options.as_ref().and_then(|o| o.line_ending.as_deref()) {
+        None | Some("lf") | Some("LF") => Terminator::Any(b'\n'),
+        Some("crlf") | Some("CRLF") => Terminator::CRLF,
+        Some(other) => {
+            return Err(Error::from_reason(format!(
+                "Invalid lineEnding '{other}' (expected 'lf' or 'crlf')"
+            )))
+        }
+    };
+
+    let mut buf = Vec::with_capacity(rows.len() * 32 + 3);
+    if bom {
+        buf.extend_from_slice(UTF8_BOM);
+    }
 
     let mut writer = WriterBuilder::new()
         .delimiter(delimiter)
         .quote(quote)
-        .from_writer(Vec::with_capacity(rows.len() * 32));
+        .terminator(terminator)
+        .from_writer(buf);
 
-    for row in &rows {
-        writer
-            .write_record(row)
-            .map_err(|e| Error::from_reason(format!("CSV write error: {e}")))?;
+    if formula_safe {
+        let mut safe_row: Vec<std::borrow::Cow<'_, str>> = Vec::new();
+        for row in &rows {
+            safe_row.clear();
+            for cell in row {
+                if is_formula_start(cell) {
+                    safe_row.push(std::borrow::Cow::Owned(format!("'{cell}")));
+                } else {
+                    safe_row.push(std::borrow::Cow::Borrowed(cell.as_str()));
+                }
+            }
+            writer
+                .write_record(safe_row.iter().map(|c| c.as_ref()))
+                .map_err(|e| Error::from_reason(format!("CSV write error: {e}")))?;
+        }
+    } else {
+        for row in &rows {
+            writer
+                .write_record(row)
+                .map_err(|e| Error::from_reason(format!("CSV write error: {e}")))?;
+        }
     }
 
     let bytes = writer
         .into_inner()
         .map_err(|e| Error::from_reason(format!("CSV flush error: {e}")))?;
 
-    String::from_utf8(bytes)
-        .map_err(|e| Error::from_reason(format!("CSV UTF-8 error: {e}")))
+    String::from_utf8(bytes).map_err(|e| Error::from_reason(format!("CSV UTF-8 error: {e}")))
 }

@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use napi_derive::napi;
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str, Utf32String};
@@ -7,6 +9,8 @@ pub struct FuzzyMatch {
     pub index: u32,
     pub score: u32,
     pub value: String,
+    /// Optional matched character indices (when `includeIndices: true`).
+    pub indices: Option<Vec<u32>>,
 }
 
 #[napi(object)]
@@ -15,6 +19,8 @@ pub struct FuzzyOptions {
     pub limit: Option<u32>,
     /// Match case strictly (default: false -> smart case).
     pub case_sensitive: Option<bool>,
+    /// Include matched character positions for UI highlighting (default: false).
+    pub include_indices: Option<bool>,
 }
 
 #[inline]
@@ -23,6 +29,22 @@ fn case_mode(opts: Option<&FuzzyOptions>) -> CaseMatching {
         Some(true) => CaseMatching::Respect,
         _ => CaseMatching::Smart,
     }
+}
+
+#[inline]
+fn cmp_scored(a: &(usize, u32), b: &(usize, u32)) -> Ordering {
+    b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0))
+}
+
+/// Top-K selection in O(n + k log k) using quickselect when `limit < len`.
+fn top_k_scored(scored: &mut Vec<(usize, u32)>, limit: Option<usize>) {
+    if let Some(k) = limit {
+        if k < scored.len() {
+            scored.select_nth_unstable_by(k, cmp_scored);
+            scored.truncate(k);
+        }
+    }
+    scored.sort_unstable_by(cmp_scored);
 }
 
 /// Fuzzy-search a list of strings using Helix's `nucleo-matcher`, sorted by descending score.
@@ -40,35 +62,52 @@ pub fn fuzzy_search(
     if limit == Some(0) {
         return Vec::new();
     }
+    let include_indices = options
+        .as_ref()
+        .and_then(|o| o.include_indices)
+        .unwrap_or(false);
 
     let mut matcher = Matcher::new(Config::DEFAULT);
     let pattern = Pattern::parse(&query, case_mode(options.as_ref()), Normalization::Smart);
     let mut buf = Vec::new();
 
-    let mut matches: Vec<FuzzyMatch> = items
-        .into_iter()
+    let mut scored: Vec<(usize, u32)> = items
+        .iter()
         .enumerate()
         .filter_map(|(idx, value)| {
-            let haystack = Utf32Str::new(&value, &mut buf);
-            pattern.score(haystack, &mut matcher).map(|score| FuzzyMatch {
-                index: idx as u32,
-                score,
-                value,
-            })
+            let haystack = Utf32Str::new(value, &mut buf);
+            pattern.score(haystack, &mut matcher).map(|score| (idx, score))
         })
         .collect();
 
-    matches.sort_unstable_by(|a, b| b.score.cmp(&a.score).then_with(|| a.index.cmp(&b.index)));
+    top_k_scored(&mut scored, limit);
 
-    if let Some(max) = limit {
-        matches.truncate(max);
-    }
-
-    matches
+    let mut idx_buf = Vec::new();
+    scored
+        .into_iter()
+        .map(|(idx, score)| {
+            let indices = if include_indices {
+                idx_buf.clear();
+                let haystack = Utf32Str::new(&items[idx], &mut buf);
+                pattern.indices(haystack, &mut matcher, &mut idx_buf);
+                idx_buf.sort_unstable();
+                idx_buf.dedup();
+                Some(idx_buf.clone())
+            } else {
+                None
+            };
+            FuzzyMatch {
+                index: idx as u32,
+                score,
+                value: items[idx].clone(),
+                indices,
+            }
+        })
+        .collect()
 }
 
 /// Pre-indexed fuzzy corpus held in native Rust memory for sub-millisecond repeated searches
-/// without re-transferring the dataset across the V8 boundary on every query.
+/// without re-transferring or re-decoding the dataset across V8 on every keystroke.
 #[napi]
 pub struct FuzzyIndex {
     raw: Vec<String>,
@@ -97,6 +136,10 @@ impl FuzzyIndex {
         if limit == Some(0) {
             return Vec::new();
         }
+        let include_indices = options
+            .as_ref()
+            .and_then(|o| o.include_indices)
+            .unwrap_or(false);
 
         let mut matcher = Matcher::new(Config::DEFAULT);
         let pattern = Pattern::parse(&query, case_mode(options.as_ref()), Normalization::Smart);
@@ -112,18 +155,27 @@ impl FuzzyIndex {
             })
             .collect();
 
-        scored.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        top_k_scored(&mut scored, limit);
 
-        if let Some(max) = limit {
-            scored.truncate(max);
-        }
-
+        let mut idx_buf = Vec::new();
         scored
             .into_iter()
-            .map(|(idx, score)| FuzzyMatch {
-                index: idx as u32,
-                score,
-                value: self.raw[idx].clone(),
+            .map(|(idx, score)| {
+                let indices = if include_indices {
+                    idx_buf.clear();
+                    pattern.indices(self.encoded[idx].slice(..), &mut matcher, &mut idx_buf);
+                    idx_buf.sort_unstable();
+                    idx_buf.dedup();
+                    Some(idx_buf.clone())
+                } else {
+                    None
+                };
+                FuzzyMatch {
+                    index: idx as u32,
+                    score,
+                    value: self.raw[idx].clone(),
+                    indices,
+                }
             })
             .collect()
     }

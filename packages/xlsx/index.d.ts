@@ -7,14 +7,26 @@ export interface SheetData {
   name: string
   rows: Array<Array<any>>
 }
+export interface ReadXlsxOptions {
+  /** Keep raw Excel numeric date serials instead of converting to ISO-8601 strings (default: false). */
+  rawDates?: boolean
+}
+export interface WriteXlsxOptions {
+  /** Bold the first row of each sheet (default: false). */
+  boldHeader?: boolean
+  /** Freeze the first row so headers stay visible while scrolling (default: false). */
+  freezeHeader?: boolean
+  /** Auto-fit column widths to cell content (default: false). */
+  autoFit?: boolean
+}
 /** List all sheet names in an `.xlsx` buffer without parsing cell data. */
 export declare function getSheetNames(buffer: Buffer): Array<string>
 /** Read a single named sheet from an `.xlsx` buffer (avoids parsing unused sheets). */
-export declare function readXlsxSheet(buffer: Buffer, sheetName: string): SheetData
+export declare function readXlsxSheet(buffer: Buffer, sheetName: string, options?: ReadXlsxOptions | undefined | null): SheetData
 /** Read all sheets from an `.xlsx` buffer using `calamine`. */
-export declare function readXlsx(buffer: Buffer): Array<SheetData>
+export declare function readXlsx(buffer: Buffer, options?: ReadXlsxOptions | undefined | null): Array<SheetData>
 /**
  * Write sheets and rows into an `.xlsx` buffer using `rust_xlsxwriter`.
  * Validates Excel's row (1,048,576) and column (16,384) limits to prevent silent truncation.
  */
-export declare function writeXlsx(sheets: Array<SheetData>): Buffer
+export declare function writeXlsx(sheets: Array<SheetData>, options?: WriteXlsxOptions | undefined | null): Buffer

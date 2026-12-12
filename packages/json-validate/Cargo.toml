@@ -11,7 +11,7 @@ crate-type = ["cdylib"]
 napi.workspace = true
 napi-derive.workspace = true
 serde_json.workspace = true
-jsonschema = "0.29"
+jsonschema = { version = "0.29", default-features = false }
 
 [build-dependencies]
 napi-build.workspace = true

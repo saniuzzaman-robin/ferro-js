@@ -23,6 +23,21 @@ pub struct CityLookup {
     pub time_zone: Option<String>,
 }
 
+#[napi(object)]
+pub struct AsnLookup {
+    pub autonomous_system_number: Option<u32>,
+    pub autonomous_system_organization: Option<String>,
+}
+
+#[napi(object)]
+pub struct GeoIpMetadata {
+    /// Unix timestamp in seconds when the database was built.
+    pub build_epoch: i64,
+    pub database_type: String,
+    pub ip_version: u16,
+    pub node_count: u32,
+}
+
 fn parse_ip(ip: &str) -> Result<IpAddr> {
     ip.trim()
         .parse::<IpAddr>()
@@ -53,6 +68,24 @@ impl GeoIpReader {
         Ok(Self { reader })
     }
 
+    /// Unix timestamp (seconds) when the loaded `.mmdb` database was built.
+    #[napi(getter)]
+    pub fn build_epoch(&self) -> i64 {
+        self.reader.metadata().build_epoch as i64
+    }
+
+    /// Full metadata of the loaded `.mmdb` database.
+    #[napi(getter)]
+    pub fn metadata(&self) -> GeoIpMetadata {
+        let meta = self.reader.metadata();
+        GeoIpMetadata {
+            build_epoch: meta.build_epoch as i64,
+            database_type: meta.database_type.clone(),
+            ip_version: meta.ip_version,
+            node_count: meta.node_count,
+        }
+    }
+
     /// Look up country information for an IPv4 or IPv6 address.
     #[napi]
     pub fn lookup_country(&self, ip: String) -> Result<Option<CountryLookup>> {
@@ -69,16 +102,11 @@ impl GeoIpReader {
             return Ok(None);
         };
 
-        let iso_code = country.country.iso_code.map(ToOwned::to_owned);
-        let name = country.country.names.english.map(ToOwned::to_owned);
-        let continent_code = country.continent.code.map(ToOwned::to_owned);
-        let is_in_european_union = country.country.is_in_european_union.unwrap_or(false);
-
         Ok(Some(CountryLookup {
-            iso_code,
-            name,
-            continent_code,
-            is_in_european_union,
+            iso_code: country.country.iso_code.map(ToOwned::to_owned),
+            name: country.country.names.english.map(ToOwned::to_owned),
+            continent_code: country.continent.code.map(ToOwned::to_owned),
+            is_in_european_union: country.country.is_in_european_union.unwrap_or(false),
         }))
     }
 
@@ -106,6 +134,30 @@ impl GeoIpReader {
             latitude: city.location.latitude,
             longitude: city.location.longitude,
             time_zone: city.location.time_zone.map(ToOwned::to_owned),
+        }))
+    }
+
+    /// Look up ASN information (for GeoLite2-ASN databases).
+    #[napi]
+    pub fn lookup_asn(&self, ip: String) -> Result<Option<AsnLookup>> {
+        let addr = parse_ip(&ip)?;
+        let result = self
+            .reader
+            .lookup(addr)
+            .map_err(|e| Error::from_reason(format!("MMDB lookup failed: {e}")))?;
+
+        let Some(asn) = result
+            .decode::<geoip2::Asn>()
+            .map_err(|e| Error::from_reason(format!("MMDB decode failed: {e}")))?
+        else {
+            return Ok(None);
+        };
+
+        Ok(Some(AsnLookup {
+            autonomous_system_number: asn.autonomous_system_number,
+            autonomous_system_organization: asn
+                .autonomous_system_organization
+                .map(ToOwned::to_owned),
         }))
     }
 

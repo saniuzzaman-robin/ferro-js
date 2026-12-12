@@ -1,5 +1,5 @@
 use futures::TryStreamExt;
-use mongodb::bson::{self, doc, Document};
+use mongodb::bson::{doc, Document};
 use mongodb::options::ClientOptions;
 use mongodb::Client;
 use napi::bindgen_prelude::*;
@@ -25,10 +25,12 @@ pub struct MongoUpdateResult {
     pub modified_count: i64,
 }
 
+/// Deserialize a JS/JSON value into a BSON `Document`, properly honoring MongoDB Extended JSON
+/// (`{"$oid": "..."}`, `{"$date": ...}`, etc.) so queries by `_id` work as expected.
 fn json_to_doc(value: Option<serde_json::Value>, label: &str) -> Result<Document> {
     match value {
         None | Some(serde_json::Value::Null) => Ok(Document::new()),
-        Some(v) => bson::to_document(&v)
+        Some(v) => serde_json::from_value::<Document>(v)
             .map_err(|e| Error::from_reason(format!("Invalid MongoDB {label} document: {e}"))),
     }
 }
@@ -193,6 +195,30 @@ impl MongoClient {
     }
 
     #[napi]
+    pub async fn update_one(
+        &self,
+        db_name: String,
+        collection_name: String,
+        filter: serde_json::Value,
+        update: serde_json::Value,
+    ) -> Result<MongoUpdateResult> {
+        let coll = self
+            .client
+            .database(&db_name)
+            .collection::<Document>(&collection_name);
+        let filter_doc = json_to_doc(Some(filter), "filter")?;
+        let update_doc = json_to_doc(Some(update), "update")?;
+        let res = coll
+            .update_one(filter_doc, update_doc)
+            .await
+            .map_err(|e| Error::from_reason(format!("MongoDB updateOne failed: {e}")))?;
+        Ok(MongoUpdateResult {
+            matched_count: res.matched_count as i64,
+            modified_count: res.modified_count as i64,
+        })
+    }
+
+    #[napi]
     pub async fn update_many(
         &self,
         db_name: String,
@@ -214,6 +240,25 @@ impl MongoClient {
             matched_count: res.matched_count as i64,
             modified_count: res.modified_count as i64,
         })
+    }
+
+    #[napi]
+    pub async fn delete_one(
+        &self,
+        db_name: String,
+        collection_name: String,
+        filter: serde_json::Value,
+    ) -> Result<i64> {
+        let coll = self
+            .client
+            .database(&db_name)
+            .collection::<Document>(&collection_name);
+        let filter_doc = json_to_doc(Some(filter), "filter")?;
+        let res = coll
+            .delete_one(filter_doc)
+            .await
+            .map_err(|e| Error::from_reason(format!("MongoDB deleteOne failed: {e}")))?;
+        Ok(res.deleted_count as i64)
     }
 
     #[napi]

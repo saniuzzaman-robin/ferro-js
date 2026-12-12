@@ -6,6 +6,8 @@
 export interface PgPoolOptions {
   /** Maximum number of pooled PostgreSQL connections (default: 16). */
   maxSize?: number
+  /** Enable rustls TLS (auto-detected if URL contains `sslmode=require|verify-ca|verify-full`). */
+  tls?: boolean
 }
 export interface PgQueryResult {
   rows: Array<any>
@@ -21,16 +23,22 @@ export interface PgBatchOptions {
 }
 /**
  * Multi-threaded pooled PostgreSQL client backed by `tokio-postgres` + `deadpool-postgres`
- * with automatic prepared-statement caching and parallel batch execution.
+ * with rustls TLS, automatic prepared-statement caching, exact binary-type parameter coercion,
+ * atomic transactions, and parallel batch execution.
  */
 export declare class PgPool {
-  /** Create a PostgreSQL connection pool from a connection URL (`postgres://...`). */
+  /** Create a PostgreSQL connection pool from a `postgres://` URL. */
   static connect(url: string, options?: PgPoolOptions | undefined | null): PgPool
   ping(): Promise<boolean>
-  /** Execute a parameterized query with prepared-statement caching and return JSON rows. */
   query(sql: string, params?: Array<any> | undefined | null): Promise<PgQueryResult>
-  /** Execute a parameterized statement (INSERT/UPDATE/DELETE) and return affected row count. */
   execute(sql: string, params?: Array<any> | undefined | null): Promise<number>
-  /** Execute multiple queries concurrently across pooled connections on Tokio, preserving order. */
+  /**
+   * Execute a list of SQL statements atomically inside a single database transaction
+   * (`BEGIN` ... `COMMIT`, with automatic `ROLLBACK` on any error).
+   */
+  transaction(queries: Array<PgBatchQuery>): Promise<Array<PgQueryResult>>
+  /** Execute multiple read/independent queries concurrently across pooled connections on Tokio. */
   queryBatch(queries: Array<PgBatchQuery>, options?: PgBatchOptions | undefined | null): Promise<Array<PgQueryResult>>
+  /** Close the connection pool and release idle connections. */
+  close(): void
 }

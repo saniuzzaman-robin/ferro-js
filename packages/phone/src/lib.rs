@@ -5,6 +5,8 @@ use phonenumber::{country, Mode};
 #[napi(object)]
 pub struct ParsedPhone {
     pub valid: bool,
+    /// Detected ISO-3166 alpha-2 country code (e.g. `"BD"`, `"US"`), if resolvable.
+    pub country: Option<String>,
     pub country_code: u32,
     pub national_number: String,
     pub e164: String,
@@ -26,7 +28,7 @@ fn parse_country(code: Option<&str>) -> Result<Option<country::Id>> {
     }
 }
 
-/// Parse a phone number and return its validity and formatted representations.
+/// Parse a phone number and return its validity, detected country, and formatted representations.
 #[napi]
 pub fn parse_phone(input: String, default_country: Option<String>) -> Result<ParsedPhone> {
     let region = parse_country(default_country.as_deref())?;
@@ -35,6 +37,7 @@ pub fn parse_phone(input: String, default_country: Option<String>) -> Result<Par
 
     Ok(ParsedPhone {
         valid: phonenumber::is_valid(&number),
+        country: number.country().id().map(|id| id.as_ref().to_owned()),
         country_code: u32::from(number.code().value()),
         national_number: number.national().value().to_string(),
         e164: number.format().mode(Mode::E164).to_string(),

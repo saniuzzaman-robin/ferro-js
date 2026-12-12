@@ -9,13 +9,21 @@ export interface IcalEventInput {
   description?: string
   location?: string
   url?: string
-  /** ISO-8601 UTC timestamp (e.g. `"2026-12-25T10:00:00Z"`). */
+  /** RFC 3339 / ISO-8601 timestamp (e.g. `"2026-12-25T10:00:00Z"` or `"2026-12-25T16:00:00+06:00"`). */
   starts: string
-  /** ISO-8601 UTC timestamp (e.g. `"2026-12-25T12:00:00Z"`). */
+  /** Optional RFC 3339 / ISO-8601 end timestamp. */
   ends?: string
+  /** Optional RFC 3339 timestamp for `DTSTAMP` (defaults to `starts`). */
+  dtstamp?: string
+  /** Optional RFC 5545 recurrence rule (e.g. `"FREQ=WEEKLY;COUNT=10"`). */
+  rrule?: string
+  /** Optional status (`"CONFIRMED"`, `"TENTATIVE"`, `"CANCELLED"`). */
+  status?: string
 }
 export interface IcalCalendarInput {
   name?: string
+  prodId?: string
+  method?: string
   events: Array<IcalEventInput>
 }
 export interface ParsedIcalEvent {
@@ -24,8 +32,14 @@ export interface ParsedIcalEvent {
   description?: string
   location?: string
   url?: string
+  /** Start timestamp in ISO-8601 UTC format (e.g. `"2026-12-25T10:00:00Z"`), if present. */
+  starts?: string
+  /** End timestamp in ISO-8601 UTC format, if present. */
+  ends?: string
+  rrule?: string
+  status?: string
 }
-/** Generate an RFC 5545 `.ics` iCalendar string from structured events. */
+/** Zero-dependency RFC 5545 iCalendar (`.ics`) generator with UTF-8-safe 75-octet line folding. */
 export declare function generateIcs(input: IcalCalendarInput): string
-/** Parse an RFC 5545 `.ics` string into an array of events. */
+/** Zero-dependency RFC 5545 iCalendar (`.ics`) parser with proper line unfolding & full event fields. */
 export declare function parseIcs(ics: string): Array<ParsedIcalEvent>

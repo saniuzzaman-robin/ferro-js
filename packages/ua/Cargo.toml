@@ -10,7 +10,6 @@ crate-type = ["cdylib"]
 [dependencies]
 napi.workspace = true
 napi-derive.workspace = true
-woothee = "0.13"
 
 [build-dependencies]
 napi-build.workspace = true

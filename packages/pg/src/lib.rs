@@ -1,10 +1,14 @@
+use std::sync::Arc;
+
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use deadpool_postgres::{Config, Pool, PoolConfig, Runtime};
 use futures::stream::{self, StreamExt};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
+use rustls::{ClientConfig, RootCertStore};
 use tokio_postgres::types::{ToSql, Type};
 use tokio_postgres::{NoTls, Row};
+use tokio_postgres_rustls::MakeRustlsConnect;
 use uuid::Uuid;
 
 const DEFAULT_BATCH_CONCURRENCY: usize = 16;
@@ -13,6 +17,8 @@ const DEFAULT_BATCH_CONCURRENCY: usize = 16;
 pub struct PgPoolOptions {
     /// Maximum number of pooled PostgreSQL connections (default: 16).
     pub max_size: Option<u32>,
+    /// Enable rustls TLS (auto-detected if URL contains `sslmode=require|verify-ca|verify-full`).
+    pub tls: Option<bool>,
 }
 
 #[napi(object)]
@@ -33,49 +39,206 @@ pub struct PgBatchOptions {
     pub concurrency: Option<u32>,
 }
 
-enum OwnedParam {
+/// Strongly-typed parameter value coerced to match the exact Postgres parameter OID from `stmt.params()`.
+enum TypedParam {
     Null,
     Bool(bool),
+    I16(i16),
+    I32(i32),
     I64(i64),
+    F32(f32),
     F64(f64),
     String(String),
+    Uuid(Uuid),
+    TimestampTz(DateTime<Utc>),
+    Timestamp(NaiveDateTime),
+    Date(NaiveDate),
     Json(serde_json::Value),
+    TextArray(Vec<String>),
+    I32Array(Vec<i32>),
+    I64Array(Vec<i64>),
+    Bytes(Vec<u8>),
 }
 
-fn convert_params(params: Option<Vec<serde_json::Value>>) -> Vec<OwnedParam> {
-    let Some(list) = params else {
-        return Vec::new();
-    };
-    list.into_iter()
-        .map(|v| match v {
-            serde_json::Value::Null => OwnedParam::Null,
-            serde_json::Value::Bool(b) => OwnedParam::Bool(b),
+fn coerce_param(value: serde_json::Value, expected: Option<&Type>, idx: usize) -> Result<TypedParam> {
+    if value.is_null() {
+        return Ok(TypedParam::Null);
+    }
+
+    match expected {
+        Some(&Type::BOOL) => match value {
+            serde_json::Value::Bool(b) => Ok(TypedParam::Bool(b)),
+            other => Err(Error::from_reason(format!("Parameter ${} expects boolean, got {other}", idx + 1))),
+        },
+        Some(&Type::INT2) => value
+            .as_i64()
+            .and_then(|v| i16::try_from(v).ok())
+            .map(TypedParam::I16)
+            .ok_or_else(|| Error::from_reason(format!("Parameter ${} expects int2", idx + 1))),
+        Some(&Type::INT4) => value
+            .as_i64()
+            .and_then(|v| i32::try_from(v).ok())
+            .map(TypedParam::I32)
+            .ok_or_else(|| Error::from_reason(format!("Parameter ${} expects int4", idx + 1))),
+        Some(&Type::INT8) => value
+            .as_i64()
+            .map(TypedParam::I64)
+            .ok_or_else(|| Error::from_reason(format!("Parameter ${} expects int8", idx + 1))),
+        Some(&Type::FLOAT4) => value
+            .as_f64()
+            .map(|v| TypedParam::F32(v as f32))
+            .ok_or_else(|| Error::from_reason(format!("Parameter ${} expects float4", idx + 1))),
+        Some(&Type::FLOAT8) => value
+            .as_f64()
+            .map(TypedParam::F64)
+            .ok_or_else(|| Error::from_reason(format!("Parameter ${} expects float8", idx + 1))),
+        Some(&Type::UUID) => {
+            let s = value
+                .as_str()
+                .ok_or_else(|| Error::from_reason(format!("Parameter ${} expects UUID string", idx + 1)))?;
+            let u = Uuid::parse_str(s)
+                .map_err(|e| Error::from_reason(format!("Parameter ${} invalid UUID '{s}': {e}", idx + 1)))?;
+            Ok(TypedParam::Uuid(u))
+        }
+        Some(&Type::TIMESTAMPTZ) => {
+            let s = value.as_str().ok_or_else(|| {
+                Error::from_reason(format!("Parameter ${} expects ISO-8601 timestamptz string", idx + 1))
+            })?;
+            let dt = DateTime::parse_from_rfc3339(s)
+                .map(|d| d.with_timezone(&Utc))
+                .map_err(|e| Error::from_reason(format!("Parameter ${} invalid timestamptz '{s}': {e}", idx + 1)))?;
+            Ok(TypedParam::TimestampTz(dt))
+        }
+        Some(&Type::TIMESTAMP) => {
+            let s = value.as_str().ok_or_else(|| {
+                Error::from_reason(format!("Parameter ${} expects ISO timestamp string", idx + 1))
+            })?;
+            let dt = NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f")
+                .or_else(|_| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S%.f"))
+                .or_else(|_| DateTime::parse_from_rfc3339(s).map(|d| d.naive_utc()))
+                .map_err(|e| Error::from_reason(format!("Parameter ${} invalid timestamp '{s}': {e}", idx + 1)))?;
+            Ok(TypedParam::Timestamp(dt))
+        }
+        Some(&Type::DATE) => {
+            let s = value.as_str().ok_or_else(|| {
+                Error::from_reason(format!("Parameter ${} expects YYYY-MM-DD date string", idx + 1))
+            })?;
+            let d = NaiveDate::parse_from_str(s, "%Y-%m-%d")
+                .map_err(|e| Error::from_reason(format!("Parameter ${} invalid date '{s}': {e}", idx + 1)))?;
+            Ok(TypedParam::Date(d))
+        }
+        Some(&Type::JSON) | Some(&Type::JSONB) => Ok(TypedParam::Json(value)),
+        Some(&Type::TEXT_ARRAY) | Some(&Type::VARCHAR_ARRAY) => {
+            let arr = value.as_array().ok_or_else(|| {
+                Error::from_reason(format!("Parameter ${} expects string array", idx + 1))
+            })?;
+            let mut out = Vec::with_capacity(arr.len());
+            for item in arr {
+                out.push(
+                    item.as_str()
+                        .map(ToOwned::to_owned)
+                        .unwrap_or_else(|| item.to_string()),
+                );
+            }
+            Ok(TypedParam::TextArray(out))
+        }
+        Some(&Type::INT4_ARRAY) => {
+            let arr = value.as_array().ok_or_else(|| {
+                Error::from_reason(format!("Parameter ${} expects int4 array", idx + 1))
+            })?;
+            let mut out = Vec::with_capacity(arr.len());
+            for item in arr {
+                let n = item
+                    .as_i64()
+                    .and_then(|v| i32::try_from(v).ok())
+                    .ok_or_else(|| Error::from_reason(format!("Parameter ${} array element must be int4", idx + 1)))?;
+                out.push(n);
+            }
+            Ok(TypedParam::I32Array(out))
+        }
+        Some(&Type::INT8_ARRAY) => {
+            let arr = value.as_array().ok_or_else(|| {
+                Error::from_reason(format!("Parameter ${} expects int8 array", idx + 1))
+            })?;
+            let mut out = Vec::with_capacity(arr.len());
+            for item in arr {
+                let n = item
+                    .as_i64()
+                    .ok_or_else(|| Error::from_reason(format!("Parameter ${} array element must be int8", idx + 1)))?;
+                out.push(n);
+            }
+            Ok(TypedParam::I64Array(out))
+        }
+        Some(&Type::BYTEA) => {
+            if let Some(arr) = value.as_array() {
+                let mut out = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let b = item
+                        .as_u64()
+                        .and_then(|v| u8::try_from(v).ok())
+                        .ok_or_else(|| Error::from_reason(format!("Parameter ${} bytea expects byte array", idx + 1)))?;
+                    out.push(b);
+                }
+                Ok(TypedParam::Bytes(out))
+            } else if let Some(s) = value.as_str() {
+                Ok(TypedParam::Bytes(s.as_bytes().to_vec()))
+            } else {
+                Err(Error::from_reason(format!("Parameter ${} expects bytea array or string", idx + 1)))
+            }
+        }
+        _ => match value {
+            serde_json::Value::Bool(b) => Ok(TypedParam::Bool(b)),
             serde_json::Value::Number(n) => {
                 if let Some(i) = n.as_i64() {
-                    OwnedParam::I64(i)
+                    Ok(TypedParam::I64(i))
                 } else if let Some(f) = n.as_f64() {
-                    OwnedParam::F64(f)
+                    Ok(TypedParam::F64(f))
                 } else {
-                    OwnedParam::String(n.to_string())
+                    Ok(TypedParam::String(n.to_string()))
                 }
             }
-            serde_json::Value::String(s) => OwnedParam::String(s),
-            other => OwnedParam::Json(other),
-        })
-        .collect()
+            serde_json::Value::String(s) => Ok(TypedParam::String(s)),
+            other => Ok(TypedParam::Json(other)),
+        },
+    }
 }
 
-fn param_refs(owned: &[OwnedParam]) -> Vec<&(dyn ToSql + Sync)> {
+fn convert_params(
+    params: Option<Vec<serde_json::Value>>,
+    expected_types: &[Type],
+) -> Result<Vec<TypedParam>> {
+    let Some(list) = params else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::with_capacity(list.len());
+    for (idx, v) in list.into_iter().enumerate() {
+        out.push(coerce_param(v, expected_types.get(idx), idx)?);
+    }
+    Ok(out)
+}
+
+fn param_refs(owned: &[TypedParam]) -> Vec<&(dyn ToSql + Sync)> {
     const NULL_OPT: Option<String> = None;
     owned
         .iter()
         .map(|p| match p {
-            OwnedParam::Null => &NULL_OPT as &(dyn ToSql + Sync),
-            OwnedParam::Bool(b) => b as &(dyn ToSql + Sync),
-            OwnedParam::I64(i) => i as &(dyn ToSql + Sync),
-            OwnedParam::F64(f) => f as &(dyn ToSql + Sync),
-            OwnedParam::String(s) => s as &(dyn ToSql + Sync),
-            OwnedParam::Json(j) => j as &(dyn ToSql + Sync),
+            TypedParam::Null => &NULL_OPT as &(dyn ToSql + Sync),
+            TypedParam::Bool(b) => b as &(dyn ToSql + Sync),
+            TypedParam::I16(i) => i as &(dyn ToSql + Sync),
+            TypedParam::I32(i) => i as &(dyn ToSql + Sync),
+            TypedParam::I64(i) => i as &(dyn ToSql + Sync),
+            TypedParam::F32(f) => f as &(dyn ToSql + Sync),
+            TypedParam::F64(f) => f as &(dyn ToSql + Sync),
+            TypedParam::String(s) => s as &(dyn ToSql + Sync),
+            TypedParam::Uuid(u) => u as &(dyn ToSql + Sync),
+            TypedParam::TimestampTz(dt) => dt as &(dyn ToSql + Sync),
+            TypedParam::Timestamp(dt) => dt as &(dyn ToSql + Sync),
+            TypedParam::Date(d) => d as &(dyn ToSql + Sync),
+            TypedParam::Json(j) => j as &(dyn ToSql + Sync),
+            TypedParam::TextArray(v) => v as &(dyn ToSql + Sync),
+            TypedParam::I32Array(v) => v as &(dyn ToSql + Sync),
+            TypedParam::I64Array(v) => v as &(dyn ToSql + Sync),
+            TypedParam::Bytes(b) => b as &(dyn ToSql + Sync),
         })
         .collect()
 }
@@ -168,6 +331,14 @@ fn cell_to_json(row: &Row, idx: usize) -> serde_json::Value {
             .flatten()
             .map(|v| serde_json::Value::Array(v.into_iter().map(serde_json::Value::from).collect()))
             .unwrap_or(serde_json::Value::Null),
+        Type::BYTEA => row
+            .try_get::<_, Option<Vec<u8>>>(idx)
+            .ok()
+            .flatten()
+            .map(|bytes| {
+                serde_json::Value::Array(bytes.into_iter().map(serde_json::Value::from).collect())
+            })
+            .unwrap_or(serde_json::Value::Null),
         _ => row
             .try_get::<_, Option<String>>(idx)
             .ok()
@@ -186,6 +357,24 @@ fn row_to_json(row: &Row) -> serde_json::Value {
     serde_json::Value::Object(map)
 }
 
+fn build_rustls_connector() -> Result<MakeRustlsConnect> {
+    let mut root_store = RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| Error::from_reason(format!("Failed to configure rustls TLS: {e}")))?
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+    Ok(MakeRustlsConnect::new(config))
+}
+
+fn url_wants_tls(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.contains("sslmode=require")
+        || lower.contains("sslmode=verify-ca")
+        || lower.contains("sslmode=verify-full")
+}
+
 async fn run_query(
     pool: &Pool,
     sql: &str,
@@ -201,7 +390,7 @@ async fn run_query(
         .await
         .map_err(|e| Error::from_reason(format!("Postgres prepare error: {e}")))?;
 
-    let owned = convert_params(params);
+    let owned = convert_params(params, stmt.params())?;
     let refs = param_refs(&owned);
 
     let rows = client
@@ -218,7 +407,8 @@ async fn run_query(
 }
 
 /// Multi-threaded pooled PostgreSQL client backed by `tokio-postgres` + `deadpool-postgres`
-/// with automatic prepared-statement caching and parallel batch execution.
+/// with rustls TLS, automatic prepared-statement caching, exact binary-type parameter coercion,
+/// atomic transactions, and parallel batch execution.
 #[napi]
 pub struct PgPool {
     pool: Pool,
@@ -226,9 +416,14 @@ pub struct PgPool {
 
 #[napi]
 impl PgPool {
-    /// Create a PostgreSQL connection pool from a connection URL (`postgres://...`).
+    /// Create a PostgreSQL connection pool from a `postgres://` URL.
     #[napi(factory)]
     pub fn connect(url: String, options: Option<PgPoolOptions>) -> Result<Self> {
+        let use_tls = options
+            .as_ref()
+            .and_then(|o| o.tls)
+            .unwrap_or_else(|| url_wants_tls(&url));
+
         let mut cfg = Config::new();
         cfg.url = Some(url);
         if let Some(max_size) = options.and_then(|o| o.max_size) {
@@ -238,9 +433,12 @@ impl PgPool {
             cfg.pool = Some(PoolConfig::new(max_size as usize));
         }
 
-        let pool = cfg
-            .create_pool(Some(Runtime::Tokio1), NoTls)
-            .map_err(|e| Error::from_reason(format!("Failed to create Postgres pool: {e}")))?;
+        let pool = if use_tls {
+            cfg.create_pool(Some(Runtime::Tokio1), build_rustls_connector()?)
+        } else {
+            cfg.create_pool(Some(Runtime::Tokio1), NoTls)
+        }
+        .map_err(|e| Error::from_reason(format!("Failed to create Postgres pool: {e}")))?;
 
         Ok(Self { pool })
     }
@@ -259,7 +457,6 @@ impl PgPool {
         Ok(true)
     }
 
-    /// Execute a parameterized query with prepared-statement caching and return JSON rows.
     #[napi]
     pub async fn query(
         &self,
@@ -269,7 +466,6 @@ impl PgPool {
         run_query(&self.pool, &sql, params).await
     }
 
-    /// Execute a parameterized statement (INSERT/UPDATE/DELETE) and return affected row count.
     #[napi]
     pub async fn execute(
         &self,
@@ -286,7 +482,7 @@ impl PgPool {
             .await
             .map_err(|e| Error::from_reason(format!("Postgres prepare error: {e}")))?;
 
-        let owned = convert_params(params);
+        let owned = convert_params(params, stmt.params())?;
         let refs = param_refs(&owned);
 
         let affected = client
@@ -297,7 +493,48 @@ impl PgPool {
         Ok(affected as i64)
     }
 
-    /// Execute multiple queries concurrently across pooled connections on Tokio, preserving order.
+    /// Execute a list of SQL statements atomically inside a single database transaction
+    /// (`BEGIN` ... `COMMIT`, with automatic `ROLLBACK` on any error).
+    #[napi]
+    pub async fn transaction(&self, queries: Vec<PgBatchQuery>) -> Result<Vec<PgQueryResult>> {
+        let mut client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| Error::from_reason(format!("Postgres pool error: {e}")))?;
+        let tx = client
+            .transaction()
+            .await
+            .map_err(|e| Error::from_reason(format!("Postgres BEGIN failed: {e}")))?;
+
+        let mut results = Vec::with_capacity(queries.len());
+        for q in queries {
+            let stmt = tx
+                .prepare_cached(&q.sql)
+                .await
+                .map_err(|e| Error::from_reason(format!("Postgres prepare error: {e}")))?;
+            let owned = convert_params(q.params, stmt.params())?;
+            let refs = param_refs(&owned);
+            let rows = tx
+                .query(&stmt, &refs)
+                .await
+                .map_err(|e| Error::from_reason(format!("Postgres transaction query error: {e}")))?;
+            let json_rows: Vec<serde_json::Value> = rows.iter().map(row_to_json).collect();
+            let row_count = json_rows.len() as u32;
+            results.push(PgQueryResult {
+                rows: json_rows,
+                row_count,
+            });
+        }
+
+        tx.commit()
+            .await
+            .map_err(|e| Error::from_reason(format!("Postgres COMMIT failed: {e}")))?;
+
+        Ok(results)
+    }
+
+    /// Execute multiple read/independent queries concurrently across pooled connections on Tokio.
     #[napi]
     pub async fn query_batch(
         &self,
@@ -330,5 +567,11 @@ impl PgPool {
         }
         pairs.sort_unstable_by_key(|(idx, _)| *idx);
         Ok(pairs.into_iter().map(|(_, res)| res).collect())
+    }
+
+    /// Close the connection pool and release idle connections.
+    #[napi]
+    pub fn close(&self) {
+        self.pool.close();
     }
 }

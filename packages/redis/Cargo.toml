@@ -12,7 +12,7 @@ napi = { version = "2", default-features = false, features = ["napi8", "serde-js
 napi-derive.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-deadpool-redis = { version = "0.23", features = ["rt_tokio_1"] }
+deadpool-redis = { version = "0.23", features = ["rt_tokio_1", "tokio-rustls-comp", "tls-rustls-webpki-roots"] }
 
 [build-dependencies]
 napi-build.workspace = true

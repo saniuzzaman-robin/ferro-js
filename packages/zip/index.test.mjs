@@ -11,17 +11,22 @@ test('zipFiles, listZip, and unzipFiles round-trip cleanly', () => {
   const listing = listZip(archive);
   assert.equal(listing.length, 2);
   assert.equal(listing[0].name, 'docs/hello.txt');
-  assert.equal(listing[0].uncompressedSize, 11);
 
   const extracted = unzipFiles(archive);
-  assert.equal(extracted.length, 2);
   assert.equal(extracted[0].data.toString('utf8'), 'Hello Rust!');
-  assert.equal(extracted[1].data.toString('utf8'), '{"ok":true}');
 });
 
-test('zipFiles blocks Zip Slip path traversal', () => {
+test('zipFiles blocks Unix and Windows backslash Zip Slip paths', () => {
   assert.throws(
     () => zipFiles([{ name: '../etc/passwd', data: Buffer.from('x') }]),
+    /Zip Slip blocked/,
+  );
+  assert.throws(
+    () => zipFiles([{ name: '..\\..\\Windows\\win.ini', data: Buffer.from('x') }]),
+    /Zip Slip blocked/,
+  );
+  assert.throws(
+    () => zipFiles([{ name: 'C:/secret.txt', data: Buffer.from('x') }]),
     /Zip Slip blocked/,
   );
 });

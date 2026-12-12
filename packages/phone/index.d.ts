@@ -5,6 +5,8 @@
 
 export interface ParsedPhone {
   valid: boolean
+  /** Detected ISO-3166 alpha-2 country code (e.g. `"BD"`, `"US"`), if resolvable. */
+  country?: string
   countryCode: number
   nationalNumber: string
   e164: string
@@ -12,7 +14,7 @@ export interface ParsedPhone {
   national: string
   rfc3966: string
 }
-/** Parse a phone number and return its validity and formatted representations. */
+/** Parse a phone number and return its validity, detected country, and formatted representations. */
 export declare function parsePhone(input: string, defaultCountry?: string | undefined | null): ParsedPhone
 /** Check whether a string is a valid phone number (returns `false` instead of throwing on unparseable input). */
 export declare function isValidPhone(input: string, defaultCountry?: string | undefined | null): boolean

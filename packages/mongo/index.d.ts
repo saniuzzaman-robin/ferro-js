@@ -26,7 +26,9 @@ export declare class MongoClient {
   findOne(dbName: string, collectionName: string, filter?: any | undefined | null): Promise<any | null>
   insertOne(dbName: string, collectionName: string, document: any): Promise<any>
   insertMany(dbName: string, collectionName: string, documents: Array<any>): Promise<number>
+  updateOne(dbName: string, collectionName: string, filter: any, update: any): Promise<MongoUpdateResult>
   updateMany(dbName: string, collectionName: string, filter: any, update: any): Promise<MongoUpdateResult>
+  deleteOne(dbName: string, collectionName: string, filter: any): Promise<number>
   deleteMany(dbName: string, collectionName: string, filter: any): Promise<number>
   countDocuments(dbName: string, collectionName: string, filter?: any | undefined | null): Promise<number>
   aggregate(dbName: string, collectionName: string, pipeline: Array<any>): Promise<Array<any>>

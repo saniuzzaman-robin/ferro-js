@@ -7,18 +7,35 @@ export interface RedisPoolOptions {
   /** Maximum number of pooled connections (default: 16). */
   maxSize?: number
 }
-/** Multi-threaded pooled async Redis client backed by `deadpool-redis` + `tokio`. */
+export interface RateLimitResult {
+  allowed: boolean
+  count: number
+  remaining: number
+  resetInSeconds: number
+}
+/**
+ * Multi-threaded pooled async Redis client (`redis://` & TLS `rediss://`) backed by
+ * `deadpool-redis` + `tokio`, with native pipelining and atomic Lua rate limiting.
+ */
 export declare class RedisClient {
-  /** Create a pooled Redis client from a `redis://` URL (connections are established lazily). */
+  /** Create a pooled Redis client from a `redis://` or `rediss://` URL. */
   static connect(url: string, options?: RedisPoolOptions | undefined | null): RedisClient
   ping(): Promise<string>
   get(key: string): Promise<string | null>
   set(key: string, value: string, ttlSeconds?: number | undefined | null): Promise<void>
   del(keys: Array<string>): Promise<number>
+  exists(key: string): Promise<boolean>
+  expire(key: string, seconds: number): Promise<boolean>
+  ttl(key: string): Promise<number>
   mget(keys: Array<string>): Promise<Array<string | undefined | null>>
   incrBy(key: string, delta: number): Promise<number>
-  /** Execute any raw Redis command (e.g. `["HGETALL", "user:1"]`) and return a JSON value. */
+  hgetall(key: string): Promise<Record<string, string>>
+  /** Atomic single-round-trip fixed-window rate limiter implemented via Lua in Redis. */
+  rateLimit(key: string, limit: number, windowSeconds: number): Promise<RateLimitResult>
+  /** Execute any raw Redis command (e.g. `["HSET", "user:1", "name", "Alice"]`). */
   command(args: Array<string>): Promise<any>
   /** Execute a batch of commands in a single network pipeline round-trip on Tokio. */
   pipeline(commands: Array<Array<string>>): Promise<Array<any>>
+  /** Close the connection pool and release idle connections. */
+  close(): void
 }

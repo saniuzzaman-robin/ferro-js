@@ -18,6 +18,12 @@ export interface HttpClientOptions {
   followRedirects?: boolean
   /** Default User-Agent header. */
   userAgent?: string
+  /** Maximum response body size in bytes (protects against OOM from huge responses). */
+  maxResponseBytes?: number
+  /** Default number of automatic retries on network errors or 429/502/503/504 (default: 0). */
+  retries?: number
+  /** Base exponential backoff delay in ms between retries (default: 200). */
+  retryDelayMs?: number
 }
 export interface HttpRequestOptions {
   method?: string
@@ -29,13 +35,27 @@ export interface HttpRequestOptions {
   bodyBuffer?: Buffer
   /** Per-request timeout override in milliseconds. */
   timeoutMs?: number
+  /** Per-request max response body bytes override. */
+  maxResponseBytes?: number
+  /** Per-request retry count override. */
+  retries?: number
 }
 export interface HttpResponse {
   status: number
   ok: boolean
   url: string
   headers: Record<string, string>
+  /** Preserves multiple `Set-Cookie` headers without losing values. */
+  setCookies: Array<string>
   body: Buffer
+}
+export interface HttpJsonResponse {
+  status: number
+  ok: boolean
+  url: string
+  headers: Record<string, string>
+  setCookies: Array<string>
+  data: any
 }
 export interface BatchOptions {
   /** Max concurrent in-flight requests across Tokio worker threads (default: 32, max: 1024). */
@@ -48,16 +68,21 @@ export interface BatchItemResult {
 }
 /**
  * Pooled, multi-threaded HTTP/1.1 + HTTP/2 client backed by `reqwest`, `rustls`, and `tokio`.
- * All TLS, decompression (gzip/brotli/deflate/zstd), and connection pooling run off Node's event loop.
+ * TLS, compression (gzip/brotli/deflate/zstd), retries, JSON parsing, and connection pooling
+ * all execute off Node's event loop across Tokio worker threads.
  */
 export declare class HttpClient {
   constructor(options?: HttpClientOptions | undefined | null)
-  /** Send a single HTTP request on Tokio's thread pool. */
   request(options: HttpRequestOptions): Promise<HttpResponse>
-  /** Convenience GET request. */
+  /** Execute an HTTP request and parse the JSON response directly in Rust off Node's event loop. */
+  requestJson(options: HttpRequestOptions): Promise<HttpJsonResponse>
   get(url: string, headers?: Record<string, string> | undefined | null): Promise<HttpResponse>
-  /** Convenience POST request with a string/JSON body. */
+  getJson(url: string, headers?: Record<string, string> | undefined | null): Promise<HttpJsonResponse>
   post(url: string, body?: string | undefined | null, headers?: Record<string, string> | undefined | null): Promise<HttpResponse>
+  postJson(url: string, body: any, headers?: Record<string, string> | undefined | null): Promise<HttpJsonResponse>
+  put(url: string, body?: string | undefined | null, headers?: Record<string, string> | undefined | null): Promise<HttpResponse>
+  patch(url: string, body?: string | undefined | null, headers?: Record<string, string> | undefined | null): Promise<HttpResponse>
+  delete(url: string, headers?: Record<string, string> | undefined | null): Promise<HttpResponse>
   /**
    * Execute a batch of HTTP requests in parallel across Tokio's multi-threaded worker pool
    * with bounded concurrency, preserving input order in the returned array.
