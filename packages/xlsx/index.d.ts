@@ -7,7 +7,14 @@ export interface SheetData {
   name: string
   rows: Array<Array<any>>
 }
-/** Read an `.xlsx` buffer into an array of sheets and rows using `calamine`. */
+/** List all sheet names in an `.xlsx` buffer without parsing cell data. */
+export declare function getSheetNames(buffer: Buffer): Array<string>
+/** Read a single named sheet from an `.xlsx` buffer (avoids parsing unused sheets). */
+export declare function readXlsxSheet(buffer: Buffer, sheetName: string): SheetData
+/** Read all sheets from an `.xlsx` buffer using `calamine`. */
 export declare function readXlsx(buffer: Buffer): Array<SheetData>
-/** Write sheets and rows into an `.xlsx` buffer using `rust_xlsxwriter`. */
+/**
+ * Write sheets and rows into an `.xlsx` buffer using `rust_xlsxwriter`.
+ * Validates Excel's row (1,048,576) and column (16,384) limits to prevent silent truncation.
+ */
 export declare function writeXlsx(sheets: Array<SheetData>): Buffer

@@ -1,0 +1,18 @@
+# @ferro-js/ua
+
+Fast `User-Agent` parser & bot detector for Node.js powered by Rust (`woothee`).
+
+## Install
+
+```bash
+npm install @ferro-js/ua
+```
+
+## Usage
+
+```js
+import { parseUserAgent, isBot } from '@ferro-js/ua';
+
+const ua = parseUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
+isBot('Googlebot/2.1 (+http://www.google.com/bot.html)'); // => true
+```

@@ -1,0 +1,16 @@
+[package]
+name = "ferro-js-diff"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi.workspace = true
+napi-derive.workspace = true
+similar = { version = "3.3", features = ["text"] }
+
+[build-dependencies]
+napi-build.workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "ferro-js-ical"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi.workspace = true
+napi-derive.workspace = true
+icalendar = { version = "0.17", features = ["parser"] }
+chrono = "0.4"
+
+[build-dependencies]
+napi-build.workspace = true

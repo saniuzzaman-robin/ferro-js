@@ -310,7 +310,9 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { readXlsx, writeXlsx } = nativeBinding
+const { getSheetNames, readXlsxSheet, readXlsx, writeXlsx } = nativeBinding
 
+module.exports.getSheetNames = getSheetNames
+module.exports.readXlsxSheet = readXlsxSheet
 module.exports.readXlsx = readXlsx
 module.exports.writeXlsx = writeXlsx

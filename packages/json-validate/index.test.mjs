@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CompiledSchema } from './index.js';
 
-test('CompiledSchema validates JSON strings and objects', () => {
+test('CompiledSchema supports fast isValid and detailed validate', () => {
   const schema = new CompiledSchema({
     type: 'object',
     properties: {
@@ -12,6 +12,10 @@ test('CompiledSchema validates JSON strings and objects', () => {
     required: ['name', 'age'],
     additionalProperties: false,
   });
+
+  assert.equal(schema.isValidJsonStr('{"name":"Alice","age":30}'), true);
+  assert.equal(schema.isValid({ name: 'Alice', age: 30 }), true);
+  assert.equal(schema.isValid({ name: '', age: -5 }), false);
 
   const ok = schema.validateJsonStr('{"name":"Alice","age":30}');
   assert.equal(ok.valid, true);

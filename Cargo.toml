@@ -5,6 +5,17 @@ members = [
   "packages/sanitize",
   "packages/fuzzy",
   "packages/json-validate",
+  "packages/csv",
+  "packages/markdown",
+  "packages/zip",
+  "packages/html",
+  "packages/diff",
+  "packages/qr",
+  "packages/geoip",
+  "packages/phone",
+  "packages/ua",
+  "packages/totp",
+  "packages/ical",
 ]
 
 [workspace.package]
@@ -21,5 +32,6 @@ serde_json = "1"
 
 [profile.release]
 lto = true
+codegen-units = 1
 strip = "symbols"
 opt-level = 3

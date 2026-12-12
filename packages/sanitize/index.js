@@ -310,6 +310,7 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { sanitizeHtml } = nativeBinding
+const { sanitizeHtml, HtmlSanitizer } = nativeBinding
 
 module.exports.sanitizeHtml = sanitizeHtml
+module.exports.HtmlSanitizer = HtmlSanitizer

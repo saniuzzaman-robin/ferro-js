@@ -310,6 +310,7 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { fuzzySearch } = nativeBinding
+const { fuzzySearch, FuzzyIndex } = nativeBinding
 
 module.exports.fuzzySearch = fuzzySearch
+module.exports.FuzzyIndex = FuzzyIndex

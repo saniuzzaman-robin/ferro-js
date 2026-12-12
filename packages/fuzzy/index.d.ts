@@ -8,5 +8,20 @@ export interface FuzzyMatch {
   score: number
   value: string
 }
+export interface FuzzyOptions {
+  /** Maximum number of results to return. */
+  limit?: number
+  /** Match case strictly (default: false -> smart case). */
+  caseSensitive?: boolean
+}
 /** Fuzzy-search a list of strings using Helix's `nucleo-matcher`, sorted by descending score. */
-export declare function fuzzySearch(query: string, items: Array<string>, limit?: number | undefined | null): Array<FuzzyMatch>
+export declare function fuzzySearch(query: string, items: Array<string>, options?: FuzzyOptions | undefined | null): Array<FuzzyMatch>
+/**
+ * Pre-indexed fuzzy corpus held in native Rust memory for sub-millisecond repeated searches
+ * without re-transferring the dataset across the V8 boundary on every query.
+ */
+export declare class FuzzyIndex {
+  constructor(items: Array<string>)
+  get length(): number
+  search(query: string, options?: FuzzyOptions | undefined | null): Array<FuzzyMatch>
+}

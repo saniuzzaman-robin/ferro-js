@@ -29,6 +29,20 @@ impl CompiledSchema {
         Ok(Self { validator })
     }
 
+    /// Fast boolean check on a raw JSON string (short-circuits on first error, zero error formatting).
+    #[napi]
+    pub fn is_valid_json_str(&self, json_str: String) -> Result<bool> {
+        let instance: serde_json::Value = serde_json::from_str(&json_str)
+            .map_err(|e| Error::from_reason(format!("Invalid JSON: {e}")))?;
+        Ok(self.validator.is_valid(&instance))
+    }
+
+    /// Fast boolean check on an already-parsed JS value (short-circuits on first error).
+    #[napi]
+    pub fn is_valid(&self, value: serde_json::Value) -> bool {
+        self.validator.is_valid(&value)
+    }
+
     /// Validate a raw JSON string in Rust without first allocating a JS object tree in V8.
     #[napi]
     pub fn validate_json_str(&self, json_str: String) -> Result<ValidationResult> {
@@ -44,6 +58,13 @@ impl CompiledSchema {
     }
 
     fn validate_value(&self, instance: &serde_json::Value) -> ValidationResult {
+        if self.validator.is_valid(instance) {
+            return ValidationResult {
+                valid: true,
+                errors: Vec::new(),
+            };
+        }
+
         let errors: Vec<ValidationIssue> = self
             .validator
             .iter_errors(instance)
@@ -54,7 +75,7 @@ impl CompiledSchema {
             .collect();
 
         ValidationResult {
-            valid: errors.is_empty(),
+            valid: false,
             errors,
         }
     }

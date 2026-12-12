@@ -1,0 +1,16 @@
+[package]
+name = "ferro-js-zip"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi.workspace = true
+napi-derive.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[build-dependencies]
+napi-build.workspace = true

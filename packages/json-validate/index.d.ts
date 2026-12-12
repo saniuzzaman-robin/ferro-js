@@ -14,6 +14,10 @@ export interface ValidationResult {
 /** A compiled JSON Schema validator held in native Rust memory for fast repeated validation. */
 export declare class CompiledSchema {
   constructor(schema: any)
+  /** Fast boolean check on a raw JSON string (short-circuits on first error, zero error formatting). */
+  isValidJsonStr(jsonStr: string): boolean
+  /** Fast boolean check on an already-parsed JS value (short-circuits on first error). */
+  isValid(value: any): boolean
   /** Validate a raw JSON string in Rust without first allocating a JS object tree in V8. */
   validateJsonStr(jsonStr: string): ValidationResult
   /** Validate an already-parsed JS value against the compiled schema. */

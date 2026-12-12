@@ -1,0 +1,16 @@
+[package]
+name = "ferro-js-totp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi.workspace = true
+napi-derive.workspace = true
+totp-rs = { version = "6", features = ["gen_secret", "otpauth"] }
+
+[build-dependencies]
+napi-build.workspace = true

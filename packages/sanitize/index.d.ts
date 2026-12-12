@@ -6,8 +6,19 @@
 export interface SanitizeOptions {
   /** Override allowed HTML tags (defaults to ammonia's safe allowlist). */
   allowedTags?: Array<string>
+  /** Allowed attributes per tag (e.g. `{ a: ["href", "title"] }`). */
+  allowedAttributes?: Record<string, Array<string>>
+  /** Allowed URL schemes (defaults to http, https, mailto, etc.). */
+  allowedUrlSchemes?: Array<string>
   /** Strip HTML comments (default: true). */
   stripComments?: boolean
+  /** Value for `rel` attribute on links (e.g. `"noopener noreferrer"`). Pass `""` to omit. */
+  linkRel?: string
 }
 /** Sanitize untrusted HTML with zero `jsdom` overhead using Rust's `ammonia`. */
 export declare function sanitizeHtml(input: string, options?: SanitizeOptions | undefined | null): string
+/** Reusable HTML sanitizer that stores its configuration in Rust for repeated calls. */
+export declare class HtmlSanitizer {
+  constructor(options?: SanitizeOptions | undefined | null)
+  clean(input: string): string
+}
