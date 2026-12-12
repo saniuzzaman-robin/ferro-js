@@ -24,14 +24,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "optionalDependencies": {
-    "@ferro-js/xlsx-darwin-arm64": "0.1.0",
-    "@ferro-js/xlsx-darwin-x64": "0.1.0",
-    "@ferro-js/xlsx-linux-arm64-gnu": "0.1.0",
-    "@ferro-js/xlsx-linux-x64-gnu": "0.1.0",
-    "@ferro-js/xlsx-linux-x64-musl": "0.1.0",
-    "@ferro-js/xlsx-win32-x64-msvc": "0.1.0"
-  },
   "napi": {
     "name": "ferro-js-xlsx",
     "triples": {

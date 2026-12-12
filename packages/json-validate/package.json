@@ -23,14 +23,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "optionalDependencies": {
-    "@ferro-js/json-validate-darwin-arm64": "0.1.0",
-    "@ferro-js/json-validate-darwin-x64": "0.1.0",
-    "@ferro-js/json-validate-linux-arm64-gnu": "0.1.0",
-    "@ferro-js/json-validate-linux-x64-gnu": "0.1.0",
-    "@ferro-js/json-validate-linux-x64-musl": "0.1.0",
-    "@ferro-js/json-validate-win32-x64-msvc": "0.1.0"
-  },
   "napi": {
     "name": "ferro-js-json-validate",
     "triples": {

@@ -24,14 +24,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "optionalDependencies": {
-    "@ferro-js/sanitize-darwin-arm64": "0.1.0",
-    "@ferro-js/sanitize-darwin-x64": "0.1.0",
-    "@ferro-js/sanitize-linux-arm64-gnu": "0.1.0",
-    "@ferro-js/sanitize-linux-x64-gnu": "0.1.0",
-    "@ferro-js/sanitize-linux-x64-musl": "0.1.0",
-    "@ferro-js/sanitize-win32-x64-msvc": "0.1.0"
-  },
   "napi": {
     "name": "ferro-js-sanitize",
     "triples": {

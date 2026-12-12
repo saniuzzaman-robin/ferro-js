@@ -104,6 +104,16 @@ jobs:
               cd "packages/$pkg"
               npx napi create-npm-dir -t .
               npx napi artifacts -d "../../artifacts/packages/$pkg"
+              node -e '
+                const fs = require("fs");
+                const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+                pkg.optionalDependencies = {};
+                for (const entry of fs.readdirSync("npm")) {
+                  const sub = JSON.parse(fs.readFileSync(`npm/${entry}/package.json`, "utf8"));
+                  pkg.optionalDependencies[sub.name] = sub.version;
+                }
+                fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+              '
               for dir in npm/*; do
                 if [ -d "$dir" ]; then
                   (cd "$dir" && npm publish --access public --provenance)
