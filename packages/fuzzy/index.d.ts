@@ -7,7 +7,10 @@ export interface FuzzyMatch {
   index: number
   score: number
   value: string
-  /** Optional matched character indices (when `includeIndices: true`). */
+  /**
+   * Matched positions as UTF-16 code-unit offsets into `value`, i.e. usable with
+   * `value.slice()` / `value[i]` (when `includeIndices: true`).
+   */
   indices?: Array<number>
 }
 export interface FuzzyOptions {
@@ -17,6 +20,12 @@ export interface FuzzyOptions {
   caseSensitive?: boolean
   /** Include matched character positions for UI highlighting (default: false). */
   includeIndices?: boolean
+  /**
+   * Treat the query as plain text: `^`, `$`, `!` and `'` are matched literally instead of acting
+   * as operators. Whitespace still separates words, which are matched independently
+   * (default: false).
+   */
+  literal?: boolean
 }
 /** Fuzzy-search a list of strings using Helix's `nucleo-matcher`, sorted by descending score. */
 export declare function fuzzySearch(query: string, items: Array<string>, options?: FuzzyOptions | undefined | null): Array<FuzzyMatch>

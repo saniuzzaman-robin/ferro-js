@@ -16,7 +16,7 @@ import { fuzzySearch } from '@ferro-js/fuzzy';
 const matches = fuzzySearch(
   'alumni',
   ['alpha-service', 'cou-alumni-api', 'changeloom-db', 'alumni-directory'],
-  5,
+  { limit: 5 },
 );
 // => [{ index: 3, score: ..., value: 'alumni-directory' }, ...]
 ```

@@ -21,3 +21,19 @@ test('FuzzyIndex supports top-K selection over pre-indexed corpus', () => {
   assert.ok(hits[0].score >= hits[1].score);
   assert.ok(Array.isArray(hits[0].indices));
 });
+
+test('indices are UTF-16 offsets that line up with String.slice for astral characters', () => {
+  const value = '😀 alumni';
+  const [m] = fuzzySearch('alm', [value], { includeIndices: true });
+  assert.deepEqual(m.indices.map((i) => value[i]), ['a', 'l', 'm']);
+  const idx = new FuzzyIndex([value]);
+  assert.deepEqual(idx.search('alm', { includeIndices: true })[0].indices, m.indices);
+});
+
+test('literal disables pattern operators', () => {
+  const items = ['^start', 'start', 'a!b', 'ab'];
+  // As syntax, `^start` anchors to the beginning, so '^start' (with caret) does not match.
+  assert.deepEqual(fuzzySearch('^start', items).map((r) => r.value), ['start']);
+  assert.ok(fuzzySearch('^start', items, { literal: true }).some((r) => r.value === '^start'));
+  assert.deepEqual(fuzzySearch('!b', items, { literal: true }).map((r) => r.value), ['a!b']);
+});
