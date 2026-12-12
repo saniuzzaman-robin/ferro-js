@@ -14,6 +14,11 @@ export interface CsvParseOptions {
   flexible?: boolean
   /** Trim leading/trailing whitespace from fields (default: false). */
   trim?: boolean
+  /**
+   * What `parseCsvRecords` does when two header cells are equal: `"error"` (default) or
+   * `"rename"` (later ones become `name_2`, `name_3`, ...).
+   */
+  duplicateHeaders?: string
 }
 export interface CsvStringifyOptions {
   /** Single ASCII delimiter byte (default: `,`). */
@@ -22,7 +27,12 @@ export interface CsvStringifyOptions {
   quote?: string
   /** Prepend a UTF-8 BOM so Excel opens non-ASCII text cleanly (default: false). */
   bom?: boolean
-  /** Neutralize spreadsheet formula injection (`=`, `+`, `-`, `@`, `	`, ``) with a leading `'` (default: false). */
+  /**
+   * Neutralize spreadsheet formula injection: any cell starting with `=`, `+`, `-`, `@`, tab or
+   * carriage return gets a literal leading `'` (default: false). The apostrophe is real data
+   * in the output, so negative numbers such as `-5` also become `'-5`, and `parseCsv` does not
+   * strip it again. Only enable it for files that will be opened in a spreadsheet.
+   */
   formulaSafe?: boolean
   /** Line ending: `"lf"` (default) or `"crlf"`. */
   lineEnding?: string
@@ -33,3 +43,7 @@ export declare function parseCsv(input: string | Buffer, options?: CsvParseOptio
 export declare function parseCsvRecords(input: string | Buffer, options?: CsvParseOptions | undefined | null): Array<Record<string, string>>
 /** Serialize a 2D array of strings into RFC 4180 CSV text. */
 export declare function stringifyCsv(rows: Array<Array<string>>, options?: CsvStringifyOptions | undefined | null): string
+/** Async twin of `parseCsv`: parses on the libuv thread pool. */
+export declare function parseCsvAsync(input: string | Buffer, options?: CsvParseOptions | undefined | null): Promise<Array<Array<string>>>
+/** Async twin of `parseCsvRecords`: parses on the libuv thread pool. */
+export declare function parseCsvRecordsAsync(input: string | Buffer, options?: CsvParseOptions | undefined | null): Promise<Array<Record<string, string>>>

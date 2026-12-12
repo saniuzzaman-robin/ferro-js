@@ -1,6 +1,9 @@
-use std::collections::HashMap;
+use std::collections::HashSet;
+
+use indexmap::IndexMap;
 
 use csv::{ReaderBuilder, Terminator, Trim, WriterBuilder};
+use ferro_core::BlockingTask;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
@@ -18,6 +21,9 @@ pub struct CsvParseOptions {
     pub flexible: Option<bool>,
     /// Trim leading/trailing whitespace from fields (default: false).
     pub trim: Option<bool>,
+    /// What `parseCsvRecords` does when two header cells are equal: `"error"` (default) or
+    /// `"rename"` (later ones become `name_2`, `name_3`, ...).
+    pub duplicate_headers: Option<String>,
 }
 
 #[napi(object)]
@@ -28,7 +34,10 @@ pub struct CsvStringifyOptions {
     pub quote: Option<String>,
     /// Prepend a UTF-8 BOM so Excel opens non-ASCII text cleanly (default: false).
     pub bom: Option<bool>,
-    /// Neutralize spreadsheet formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`) with a leading `'` (default: false).
+    /// Neutralize spreadsheet formula injection: any cell starting with `=`, `+`, `-`, `@`, tab or
+    /// carriage return gets a literal leading `'` (default: false). The apostrophe is real data
+    /// in the output, so negative numbers such as `-5` also become `'-5`, and `parseCsv` does not
+    /// strip it again. Only enable it for files that will be opened in a spreadsheet.
     pub formula_safe: Option<bool>,
     /// Line ending: `"lf"` (default) or `"crlf"`.
     pub line_ending: Option<String>,
@@ -124,24 +133,53 @@ pub fn parse_csv(
 pub fn parse_csv_records(
     input: Either<String, Buffer>,
     options: Option<CsvParseOptions>,
-) -> Result<Vec<HashMap<String, String>>> {
+) -> Result<Vec<IndexMap<String, String>>> {
     let bytes: &[u8] = match &input {
         Either::A(s) => s.as_bytes(),
         Either::B(b) => b.as_ref(),
     };
 
     let mut reader = build_reader(bytes, true, options.as_ref())?;
-    let headers: Vec<String> = reader
+    let rename = match options
+        .as_ref()
+        .and_then(|o| o.duplicate_headers.as_deref())
+    {
+        None | Some("error") => false,
+        Some("rename") => true,
+        Some(other) => {
+            return Err(Error::from_reason(format!(
+                "Invalid duplicateHeaders '{other}' (expected 'error' or 'rename')"
+            )))
+        }
+    };
+    let raw_headers = reader
         .headers()
-        .map_err(|e| Error::from_reason(format!("CSV header parse error: {e}")))?
-        .iter()
-        .map(ToOwned::to_owned)
-        .collect();
+        .map_err(|e| Error::from_reason(format!("CSV header parse error: {e}")))?;
+    let mut seen: HashSet<String> = HashSet::with_capacity(raw_headers.len());
+    let mut headers: Vec<String> = Vec::with_capacity(raw_headers.len());
+    for (i, header) in raw_headers.iter().enumerate() {
+        let mut name = header.to_owned();
+        if seen.contains(&name) {
+            if !rename {
+                return Err(Error::from_reason(format!(
+                    "Duplicate CSV header '{header}' at column {}; set duplicateHeaders: 'rename' to keep both",
+                    i + 1
+                )));
+            }
+            let mut n = 2;
+            while seen.contains(&format!("{header}_{n}")) {
+                n += 1;
+            }
+            name = format!("{header}_{n}");
+        }
+        seen.insert(name.clone());
+        headers.push(name);
+    }
 
     let mut out = Vec::new();
     for record in reader.records() {
         let record = record.map_err(|e| Error::from_reason(format!("CSV parse error: {e}")))?;
-        let mut map = HashMap::with_capacity(headers.len());
+        let mut map = IndexMap::with_capacity(headers.len());
         for (i, header) in headers.iter().enumerate() {
             let val = record.get(i).unwrap_or("");
             map.insert(header.clone(), val.to_owned());
@@ -222,4 +260,22 @@ pub fn stringify_csv(
         .map_err(|e| Error::from_reason(format!("CSV flush error: {e}")))?;
 
     String::from_utf8(bytes).map_err(|e| Error::from_reason(format!("CSV UTF-8 error: {e}")))
+}
+
+/// Async twin of `parseCsv`: parses on the libuv thread pool.
+#[napi(ts_return_type = "Promise<Array<Array<string>>>")]
+pub fn parse_csv_async(
+    input: Either<String, Buffer>,
+    options: Option<CsvParseOptions>,
+) -> AsyncTask<BlockingTask<Vec<Vec<String>>>> {
+    AsyncTask::new(BlockingTask::new(move || parse_csv(input, options)))
+}
+
+/// Async twin of `parseCsvRecords`: parses on the libuv thread pool.
+#[napi(ts_return_type = "Promise<Array<Record<string, string>>>")]
+pub fn parse_csv_records_async(
+    input: Either<String, Buffer>,
+    options: Option<CsvParseOptions>,
+) -> AsyncTask<BlockingTask<Vec<IndexMap<String, String>>>> {
+    AsyncTask::new(BlockingTask::new(move || parse_csv_records(input, options)))
 }

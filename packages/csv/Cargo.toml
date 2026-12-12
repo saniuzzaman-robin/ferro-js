@@ -8,9 +8,11 @@ license.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-napi.workspace = true
+napi = { workspace = true, features = ["object_indexmap"] }
 napi-derive.workspace = true
+ferro-core.workspace = true
 csv = "1.4"
+indexmap = "2"
 
 [build-dependencies]
 napi-build.workspace = true

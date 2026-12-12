@@ -310,8 +310,10 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { parseCsv, parseCsvRecords, stringifyCsv } = nativeBinding
+const { parseCsv, parseCsvRecords, stringifyCsv, parseCsvAsync, parseCsvRecordsAsync } = nativeBinding
 
 module.exports.parseCsv = parseCsv
 module.exports.parseCsvRecords = parseCsvRecords
 module.exports.stringifyCsv = stringifyCsv
+module.exports.parseCsvAsync = parseCsvAsync
+module.exports.parseCsvRecordsAsync = parseCsvRecordsAsync
