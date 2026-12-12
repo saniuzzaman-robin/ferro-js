@@ -1,0 +1,16 @@
+[package]
+name = "ferro-js-fuzzy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi.workspace = true
+napi-derive.workspace = true
+nucleo-matcher = "0.3"
+
+[build-dependencies]
+napi-build.workspace = true

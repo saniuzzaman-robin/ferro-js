@@ -1,0 +1,17 @@
+[package]
+name = "ferro-js-json-validate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi.workspace = true
+napi-derive.workspace = true
+serde_json.workspace = true
+jsonschema = "0.29"
+
+[build-dependencies]
+napi-build.workspace = true

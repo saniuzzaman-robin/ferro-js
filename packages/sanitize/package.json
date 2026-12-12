@@ -1,0 +1,60 @@
+{
+  "name": "@ferro-js/sanitize",
+  "version": "0.1.0",
+  "description": "Zero-jsdom HTML sanitizer for Node.js powered by Rust (ammonia)",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md"
+  ],
+  "keywords": [
+    "html",
+    "sanitize",
+    "xss",
+    "security",
+    "rust",
+    "napi",
+    "ammonia"
+  ],
+  "engines": {
+    "node": ">= 18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "optionalDependencies": {
+    "@ferro-js/sanitize-darwin-arm64": "0.1.0",
+    "@ferro-js/sanitize-darwin-x64": "0.1.0",
+    "@ferro-js/sanitize-linux-arm64-gnu": "0.1.0",
+    "@ferro-js/sanitize-linux-x64-gnu": "0.1.0",
+    "@ferro-js/sanitize-linux-x64-musl": "0.1.0",
+    "@ferro-js/sanitize-win32-x64-msvc": "0.1.0"
+  },
+  "napi": {
+    "name": "ferro-js-sanitize",
+    "triples": {
+      "defaults": false,
+      "additional": [
+        "x86_64-apple-darwin",
+        "aarch64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+        "x86_64-pc-windows-msvc"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "napi build --platform --release",
+    "build:debug": "napi build --platform",
+    "test": "node --test"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/saniuzzaman-robin/ferro-js.git",
+    "directory": "packages/sanitize"
+  }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "ferro-js-xlsx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi.workspace = true
+napi-derive.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+calamine = "0.40"
+rust_xlsxwriter = "0.105"
+
+[build-dependencies]
+napi-build.workspace = true
