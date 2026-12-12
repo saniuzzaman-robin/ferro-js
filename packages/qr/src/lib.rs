@@ -5,10 +5,12 @@ use fast_qr::convert::svg::SvgBuilder;
 use fast_qr::convert::{Builder, Color};
 use fast_qr::qr::QRBuilder;
 use fast_qr::ECL;
+use ferro_core::BlockingTask;
 use image::{ImageReader, Limits};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
+const MAX_MARGIN: u32 = 64;
 const MAX_DECODE_DIMENSION: u32 = 8192;
 const MAX_DECODE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -18,7 +20,7 @@ pub struct QrOptions {
     pub ecl: Option<String>,
     /// Output PNG width/height in pixels (default: 256, max: 4096). Used by `generateQrPng`.
     pub size: Option<u32>,
-    /// Quiet-zone margin in modules (default: 4).
+    /// Quiet-zone margin in modules (default: 4, values above 64 are clamped to 64).
     pub margin: Option<u32>,
     /// Foreground module color as hex (e.g. `"#000000"`).
     pub dark_color: Option<String>,
@@ -53,7 +55,11 @@ fn parse_hex_color(hex: &str, name: &str) -> Result<Color> {
 #[napi(catch_unwind)]
 pub fn generate_qr_svg(content: String, options: Option<QrOptions>) -> Result<String> {
     let ecl = parse_ecl(options.as_ref().and_then(|o| o.ecl.as_deref()))?;
-    let margin = options.as_ref().and_then(|o| o.margin).unwrap_or(4) as usize;
+    let margin = options
+        .as_ref()
+        .and_then(|o| o.margin)
+        .unwrap_or(4)
+        .min(MAX_MARGIN) as usize;
 
     let qr = QRBuilder::new(content)
         .ecl(ecl)
@@ -80,7 +86,11 @@ pub fn generate_qr_png(content: String, options: Option<QrOptions>) -> Result<Bu
     if size == 0 || size > 4096 {
         return Err(Error::from_reason("QR PNG size must be between 1 and 4096"));
     }
-    let margin = options.as_ref().and_then(|o| o.margin).unwrap_or(4) as usize;
+    let margin = options
+        .as_ref()
+        .and_then(|o| o.margin)
+        .unwrap_or(4)
+        .min(MAX_MARGIN) as usize;
 
     let qr = QRBuilder::new(content)
         .ecl(ecl)
@@ -103,7 +113,8 @@ pub fn generate_qr_png(content: String, options: Option<QrOptions>) -> Result<Bu
     Ok(Buffer::from(bytes))
 }
 
-/// Decode all QR codes found inside a PNG, JPEG, or WebP image buffer,
+/// Decode all QR codes found inside a PNG, JPEG, or WebP image buffer (codes that are detected
+/// but unreadable are skipped when others decode; if none decode, an error is thrown),
 /// with strict dimension & memory limits to guard against decompression bombs.
 #[napi(catch_unwind)]
 pub fn decode_qr(buffer: Buffer) -> Result<Vec<String>> {
@@ -133,4 +144,10 @@ pub fn decode_qr(buffer: Buffer) -> Result<Vec<String>> {
     }
 
     Ok(decoded)
+}
+
+/// Async twin of `decodeQr`: decodes the image on the libuv thread pool.
+#[napi(ts_return_type = "Promise<Array<string>>")]
+pub fn decode_qr_async(buffer: Buffer) -> AsyncTask<BlockingTask<Vec<String>>> {
+    AsyncTask::new(BlockingTask::new(move || decode_qr(buffer)))
 }

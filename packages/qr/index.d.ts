@@ -8,7 +8,7 @@ export interface QrOptions {
   ecl?: string
   /** Output PNG width/height in pixels (default: 256, max: 4096). Used by `generateQrPng`. */
   size?: number
-  /** Quiet-zone margin in modules (default: 4). */
+  /** Quiet-zone margin in modules (default: 4, values above 64 are clamped to 64). */
   margin?: number
   /** Foreground module color as hex (e.g. `"#000000"`). */
   darkColor?: string
@@ -20,7 +20,10 @@ export declare function generateQrSvg(content: string, options?: QrOptions | und
 /** Generate a QR code as a PNG buffer. */
 export declare function generateQrPng(content: string, options?: QrOptions | undefined | null): Buffer
 /**
- * Decode all QR codes found inside a PNG, JPEG, or WebP image buffer,
+ * Decode all QR codes found inside a PNG, JPEG, or WebP image buffer (codes that are detected
+ * but unreadable are skipped when others decode; if none decode, an error is thrown),
  * with strict dimension & memory limits to guard against decompression bombs.
  */
 export declare function decodeQr(buffer: Buffer): Array<string>
+/** Async twin of `decodeQr`: decodes the image on the libuv thread pool. */
+export declare function decodeQrAsync(buffer: Buffer): Promise<Array<string>>

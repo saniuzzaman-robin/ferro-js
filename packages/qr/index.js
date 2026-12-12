@@ -310,8 +310,9 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { generateQrSvg, generateQrPng, decodeQr } = nativeBinding
+const { generateQrSvg, generateQrPng, decodeQr, decodeQrAsync } = nativeBinding
 
 module.exports.generateQrSvg = generateQrSvg
 module.exports.generateQrPng = generateQrPng
 module.exports.decodeQr = decodeQr
+module.exports.decodeQrAsync = decodeQrAsync
