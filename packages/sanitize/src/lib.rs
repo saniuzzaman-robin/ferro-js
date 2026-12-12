@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use ammonia::Builder;
+use napi::{Error, Result};
 use napi_derive::napi;
 
 #[napi(object)]
@@ -21,7 +22,30 @@ pub struct SanitizeOptions {
     pub link_rel: Option<String>,
 }
 
-fn configure_builder<'a>(opts: &'a SanitizeOptions) -> Builder<'a> {
+/// Reject option combinations that would trip ammonia's internal `assert!`s.
+fn validate_options(opts: &SanitizeOptions) -> Result<()> {
+    let link_rel_active = opts.link_rel.as_deref() != Some("");
+    if link_rel_active {
+        let rel_on_a = opts
+            .allowed_attributes
+            .as_ref()
+            .and_then(|m| m.get("a"))
+            .is_some_and(|attrs| attrs.iter().any(|a| a == "rel"));
+        let rel_generic = opts
+            .generic_attributes
+            .as_ref()
+            .is_some_and(|attrs| attrs.iter().any(|a| a == "rel"));
+        if rel_on_a || rel_generic {
+            return Err(Error::from_reason(
+                "'rel' cannot be an allowed attribute while linkRel is active: either remove 'rel' or pass linkRel: '' to keep author-supplied rel values",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn configure_builder(opts: &SanitizeOptions) -> Result<Builder<'_>> {
+    validate_options(opts)?;
     let mut builder = Builder::default();
 
     if let Some(tags) = &opts.allowed_tags {
@@ -56,15 +80,25 @@ fn configure_builder<'a>(opts: &'a SanitizeOptions) -> Builder<'a> {
         }
     }
 
-    builder
+    // A tag the caller explicitly allows (e.g. `style`) must not also be in
+    // `clean_content_tags` (script/style by default), or ammonia panics.
+    let explicit_tags = opts
+        .allowed_tags
+        .iter()
+        .chain(opts.add_tags.iter())
+        .flatten()
+        .chain(opts.allowed_attributes.iter().flat_map(|m| m.keys()));
+    builder.rm_clean_content_tags(explicit_tags.map(String::as_str));
+
+    Ok(builder)
 }
 
 /// Sanitize untrusted HTML with zero `jsdom` overhead using Rust's `ammonia`.
 #[napi(catch_unwind)]
-pub fn sanitize_html(input: String, options: Option<SanitizeOptions>) -> String {
+pub fn sanitize_html(input: String, options: Option<SanitizeOptions>) -> Result<String> {
     match options {
-        None => ammonia::clean(&input),
-        Some(ref opts) => configure_builder(opts).clean(&input).to_string(),
+        None => Ok(ammonia::clean(&input)),
+        Some(ref opts) => Ok(configure_builder(opts)?.clean(&input).to_string()),
     }
 }
 
@@ -77,15 +111,19 @@ pub struct HtmlSanitizer {
 #[napi]
 impl HtmlSanitizer {
     #[napi(constructor, catch_unwind)]
-    pub fn new(options: Option<SanitizeOptions>) -> Self {
-        Self { options }
+    pub fn new(options: Option<SanitizeOptions>) -> Result<Self> {
+        // Fail at construction rather than on every clean() call.
+        if let Some(opts) = &options {
+            validate_options(opts)?;
+        }
+        Ok(Self { options })
     }
 
     #[napi(catch_unwind)]
-    pub fn clean(&self, input: String) -> String {
+    pub fn clean(&self, input: String) -> Result<String> {
         match &self.options {
-            None => ammonia::clean(&input),
-            Some(opts) => configure_builder(opts).clean(&input).to_string(),
+            None => Ok(ammonia::clean(&input)),
+            Some(opts) => Ok(configure_builder(opts)?.clean(&input).to_string()),
         }
     }
 }
