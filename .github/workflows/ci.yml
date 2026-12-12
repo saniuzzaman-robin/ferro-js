@@ -10,12 +10,52 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: pnpm/action-setup@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
+
       - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm test
+
+      - name: Detect changed packages
+        id: changed
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="origin/${{ github.base_ref }}"
+          else
+            BASE="${{ github.event.before }}"
+            if [ "$BASE" = "0000000000000000000000000000000000000000" ] || [ -z "$BASE" ]; then
+              BASE="HEAD~1"
+            fi
+          fi
+
+          CHANGED_FILES=$(git diff --name-only "$BASE" HEAD 2>/dev/null || echo "")
+          if [ -z "$CHANGED_FILES" ] || echo "$CHANGED_FILES" | grep -Eq '^(Cargo\.toml|package\.json|pnpm-lock\.yaml|\.github/workflows/ci\.yml)$'; then
+            PKGS=$(for d in packages/*; do basename "$d"; done | tr '\n' ' ')
+          else
+            PKGS=$(echo "$CHANGED_FILES" | grep -E '^packages/[^/]+/' | cut -d/ -f2 | sort -u | tr '\n' ' ')
+          fi
+
+          PKGS=$(echo "$PKGS" | xargs)
+          echo "packages=$PKGS" >> "$GITHUB_OUTPUT"
+          echo "Detected packages to build & test: ${PKGS:-<none>}"
+
+      - name: Build and test changed packages
+        if: steps.changed.outputs.packages != ''
+        shell: bash
+        run: |
+          for pkg in ${{ steps.changed.outputs.packages }}; do
+            echo "==> Building & testing packages/$pkg"
+            pnpm --filter "./packages/$pkg" build
+            pnpm --filter "./packages/$pkg" test
+          done

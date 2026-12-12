@@ -5,13 +5,68 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      packages:
+        description: 'Optional space-separated package dirs to publish (leave empty to auto-detect unpublished versions)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
   id-token: write
 
 jobs:
+  detect:
+    name: Detect unpublished packages
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.detect.outputs.packages }}
+      has_packages: ${{ steps.detect.outputs.has_packages }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check npm registry for unpublished package versions
+        id: detect
+        shell: bash
+        run: |
+          MANUAL="${{ inputs.packages }}"
+          TO_PUBLISH=()
+
+          if [ -n "$MANUAL" ]; then
+            CANDIDATES=($MANUAL)
+          else
+            CANDIDATES=()
+            for dir in packages/*; do
+              [ -f "$dir/package.json" ] && CANDIDATES+=("$(basename "$dir")")
+            done
+          fi
+
+          for pkg in "${CANDIDATES[@]}"; do
+            NAME=$(node -p "require('./packages/$pkg/package.json').name")
+            VER=$(node -p "require('./packages/$pkg/package.json').version")
+            if npm view "${NAME}@${VER}" version >/dev/null 2>&1; then
+              echo "Skipping ${NAME}@${VER} (already published)"
+            else
+              echo "Queued ${NAME}@${VER} for build & publish"
+              TO_PUBLISH+=("$pkg")
+            fi
+          done
+
+          LIST="${TO_PUBLISH[*]}"
+          echo "packages=$LIST" >> "$GITHUB_OUTPUT"
+          if [ -n "$LIST" ]; then
+            echo "has_packages=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_packages=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: [detect]
+    if: needs.detect.outputs.has_packages == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -44,16 +99,20 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ matrix.target }}
+
       - name: Install musl tools (Linux musl target)
         if: matrix.target == 'x86_64-unknown-linux-musl'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Build all packages for ${{ matrix.target }}
+      - name: Build changed packages for ${{ matrix.target }}
         shell: bash
         run: |
-          for pkg in xlsx sanitize fuzzy json-validate csv markdown zip html diff qr geoip phone ua totp ical; do
+          for pkg in ${{ needs.detect.outputs.packages }}; do
             echo "==> Building $pkg (${{ matrix.target }})"
             (cd "packages/$pkg" && npx napi build --platform --release --target "${{ matrix.target }}")
           done
@@ -71,7 +130,8 @@ jobs:
   publish:
     name: Publish packages to npm
     runs-on: ubuntu-latest
-    needs: [build]
+    needs: [detect, build]
+    if: needs.detect.outputs.has_packages == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -92,11 +152,11 @@ jobs:
           pattern: bindings-*
           merge-multiple: true
 
-      - name: Publish each package and its platform sub-packages
+      - name: Publish each changed package and its platform sub-packages
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          for pkg in xlsx sanitize fuzzy json-validate csv markdown zip html diff qr geoip phone ua totp ical; do
+          for pkg in ${{ needs.detect.outputs.packages }}; do
             echo "==> Publishing packages/$pkg"
             if [ -d "artifacts/packages/$pkg" ]; then
               ART_DIR="artifacts/packages/$pkg"
@@ -121,7 +181,13 @@ jobs:
               '
               for dir in npm/*; do
                 if [ -d "$dir" ]; then
-                  (cd "$dir" && npm publish --access public --provenance)
+                  SUB_NAME=$(node -p "require('./$dir/package.json').name")
+                  SUB_VER=$(node -p "require('./$dir/package.json').version")
+                  if ! npm view "${SUB_NAME}@${SUB_VER}" version >/dev/null 2>&1; then
+                    (cd "$dir" && npm publish --access public --provenance)
+                  else
+                    echo "Skipping ${SUB_NAME}@${SUB_VER} (already published)"
+                  fi
                 fi
               done
               npm publish --access public --provenance
