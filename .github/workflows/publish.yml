@@ -98,12 +98,17 @@ jobs:
         run: |
           for pkg in xlsx sanitize fuzzy json-validate csv markdown zip html diff qr geoip phone ua totp ical; do
             echo "==> Publishing packages/$pkg"
-            cp "artifacts/packages/$pkg/index.js" "packages/$pkg/index.js"
-            cp "artifacts/packages/$pkg/index.d.ts" "packages/$pkg/index.d.ts"
+            if [ -d "artifacts/packages/$pkg" ]; then
+              ART_DIR="artifacts/packages/$pkg"
+            else
+              ART_DIR="artifacts/$pkg"
+            fi
+            cp "$ART_DIR/index.js" "packages/$pkg/index.js"
+            cp "$ART_DIR/index.d.ts" "packages/$pkg/index.d.ts"
             (
               cd "packages/$pkg"
               npx napi create-npm-dir -t .
-              npx napi artifacts -d "../../artifacts/packages/$pkg"
+              npx napi artifacts -d "../../$ART_DIR"
               node -e '
                 const fs = require("fs");
                 const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
