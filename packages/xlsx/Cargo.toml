@@ -9,6 +9,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 napi = { workspace = true, features = ["serde-json"] }
+ferro-core.workspace = true
 napi-derive.workspace = true
 serde_json.workspace = true
 calamine = { version = "0.40", features = ["dates"] }

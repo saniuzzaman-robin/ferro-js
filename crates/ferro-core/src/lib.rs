@@ -5,9 +5,10 @@
 //! (stack overflow on self-referencing objects), turns `Date` into `{}` and
 //! represents integers above 2^32 as floats.
 
+use napi::bindgen_prelude::{FromNapiValue, ToNapiValue, TypeName, ValidateNapiValue};
 use napi::{
     sys, Env, Error, JsBigInt, JsBuffer, JsDate, JsObject, JsString, JsUnknown, KeyCollectionMode,
-    KeyConversion, KeyFilter, NapiRaw, Result, ValueType,
+    KeyConversion, KeyFilter, NapiRaw, NapiValue, Result, ValueType,
 };
 use serde_json::{Map, Number, Value};
 
@@ -52,6 +53,41 @@ pub fn js_to_json(env: &Env, value: JsUnknown, opts: &JsonOptions) -> Result<Val
     };
     Ok(walker.convert(value)?.unwrap_or(Value::Null))
 }
+
+/// A JSON value received from JS through [`js_to_json`] (default options).
+///
+/// Use it instead of `serde_json::Value` for napi inputs, as a function argument
+/// or a `#[napi(object)]` field. Annotate it with `#[napi(ts_arg_type = "any")]`
+/// / `#[napi(ts_type = "any")]` so the generated `.d.ts` keeps `any`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Json(pub Value);
+
+impl FromNapiValue for Json {
+    unsafe fn from_napi_value(env: sys::napi_env, napi_val: sys::napi_value) -> Result<Self> {
+        let env = Env::from_raw(env);
+        let value = JsUnknown::from_raw_unchecked(env.raw(), napi_val);
+        js_to_json(&env, value, &JsonOptions::default()).map(Json)
+    }
+}
+
+impl ToNapiValue for Json {
+    unsafe fn to_napi_value(env: sys::napi_env, val: Self) -> Result<sys::napi_value> {
+        Value::to_napi_value(env, val.0)
+    }
+}
+
+impl TypeName for Json {
+    fn type_name() -> &'static str {
+        "any"
+    }
+
+    fn value_type() -> ValueType {
+        ValueType::Unknown
+    }
+}
+
+// `value_type() == Unknown` makes the default `validate` accept any JS value.
+impl ValidateNapiValue for Json {}
 
 enum Segment {
     Key(String),

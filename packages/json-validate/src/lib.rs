@@ -1,3 +1,4 @@
+use ferro_core::Json;
 use jsonschema::Validator;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -23,8 +24,8 @@ pub struct CompiledSchema {
 #[napi]
 impl CompiledSchema {
     #[napi(constructor, catch_unwind)]
-    pub fn new(schema: serde_json::Value) -> Result<Self> {
-        let validator = jsonschema::validator_for(&schema)
+    pub fn new(#[napi(ts_arg_type = "any")] schema: Json) -> Result<Self> {
+        let validator = jsonschema::validator_for(&schema.0)
             .map_err(|e| Error::from_reason(format!("Invalid JSON Schema: {e}")))?;
         Ok(Self { validator })
     }
@@ -39,8 +40,8 @@ impl CompiledSchema {
 
     /// Fast boolean check on an already-parsed JS value (short-circuits on first error).
     #[napi(catch_unwind)]
-    pub fn is_valid(&self, value: serde_json::Value) -> bool {
-        self.validator.is_valid(&value)
+    pub fn is_valid(&self, #[napi(ts_arg_type = "any")] value: Json) -> bool {
+        self.validator.is_valid(&value.0)
     }
 
     /// Validate a raw JSON string in Rust without first allocating a JS object tree in V8.
@@ -53,8 +54,8 @@ impl CompiledSchema {
 
     /// Validate an already-parsed JS value against the compiled schema.
     #[napi(catch_unwind)]
-    pub fn validate(&self, value: serde_json::Value) -> ValidationResult {
-        self.validate_value(&value)
+    pub fn validate(&self, #[napi(ts_arg_type = "any")] value: Json) -> ValidationResult {
+        self.validate_value(&value.0)
     }
 
     fn validate_value(&self, instance: &serde_json::Value) -> ValidationResult {

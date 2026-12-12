@@ -33,3 +33,13 @@ test('writeXlsx (with boldHeader/freezeHeader/autoFit) and readXlsx round-trip',
 test('readXlsx rejects invalid buffers cleanly', () => {
   assert.throws(() => readXlsx(Buffer.from('not an xlsx')), /Failed to open xlsx/);
 });
+
+test('writeXlsx rejects cyclic cells instead of crashing and converts BigInt/Date cells', () => {
+  const cyclic = {};
+  cyclic.self = cyclic;
+  assert.throws(() => writeXlsx([{ name: 'S', rows: [[cyclic]] }]), /Cyclic reference/);
+
+  const buf = writeXlsx([{ name: 'S', rows: [[12345678901n, new Date(0), 5000000001]] }]);
+  const [sheet] = readXlsx(buf);
+  assert.deepEqual(sheet.rows, [[12345678901, '1970-01-01T00:00:00.000Z', 5000000001]]);
+});

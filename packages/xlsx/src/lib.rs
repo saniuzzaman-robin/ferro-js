@@ -1,6 +1,7 @@
 use std::io::Cursor;
 
 use calamine::{Data, Range, Reader, Xlsx};
+use ferro_core::Json;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use rust_xlsxwriter::{Format, Workbook};
@@ -11,7 +12,8 @@ const EXCEL_MAX_COLS: usize = 16_384;
 #[napi(object)]
 pub struct SheetData {
     pub name: String,
-    pub rows: Vec<Vec<serde_json::Value>>,
+    #[napi(ts_type = "Array<Array<any>>")]
+    pub rows: Vec<Vec<Json>>,
 }
 
 #[napi(object)]
@@ -55,13 +57,13 @@ fn cell_to_json(cell: &Data, raw_dates: bool) -> serde_json::Value {
     }
 }
 
-fn range_to_rows(range: &Range<Data>, raw_dates: bool) -> Vec<Vec<serde_json::Value>> {
+fn range_to_rows(range: &Range<Data>, raw_dates: bool) -> Vec<Vec<Json>> {
     let (height, width) = range.get_size();
     let mut rows = Vec::with_capacity(height);
     for row in range.rows() {
         let mut out = Vec::with_capacity(width);
         for cell in row {
-            out.push(cell_to_json(cell, raw_dates));
+            out.push(Json(cell_to_json(cell, raw_dates)));
         }
         rows.push(out);
     }
@@ -168,7 +170,7 @@ pub fn write_xlsx(sheets: Vec<SheetData>, options: Option<WriteXlsxOptions>) -> 
             let use_bold = bold_header && r_idx == 0;
             for (c_idx, value) in row.iter().enumerate() {
                 let c = c_idx as u16;
-                match value {
+                match &value.0 {
                     serde_json::Value::Null => {}
                     serde_json::Value::Bool(b) => {
                         if use_bold {

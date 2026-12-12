@@ -6,5 +6,6 @@ license.workspace = true
 publish = false
 
 [dependencies]
-napi = { workspace = true }
+# serde-json: Json's ToNapiValue reuses napi's serde_json::Value output path.
+napi = { workspace = true, features = ["serde-json"] }
 serde_json.workspace = true
