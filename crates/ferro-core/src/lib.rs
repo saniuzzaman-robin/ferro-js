@@ -136,6 +136,9 @@ pub struct CodedError {
     pub code: String,
     pub message: String,
     pub props: Vec<(&'static str, String)>,
+    /// When set, the JS `code` property is this number instead of the `code` string (Mongo's
+    /// `11000`); the string stays available for logging and matching in Rust.
+    pub numeric_code: Option<i64>,
 }
 
 impl CodedError {
@@ -144,7 +147,15 @@ impl CodedError {
             code: code.into(),
             message: message.into(),
             props: Vec::new(),
+            numeric_code: None,
         }
+    }
+
+    /// Expose `code` to JS as a number (the string form is the decimal rendering).
+    pub fn numeric(code: i64, message: impl Into<String>) -> Self {
+        let mut err = Self::new(code.to_string(), message);
+        err.numeric_code = Some(code);
+        err
     }
 
     #[must_use]
@@ -157,7 +168,10 @@ impl CodedError {
     /// place it inside a result array.
     pub fn to_js_object(&self, env: &Env) -> Result<JsObject> {
         let mut obj = env.create_error(Error::from_reason(self.message.clone()))?;
-        obj.set_named_property("code", env.create_string(&self.code)?)?;
+        match self.numeric_code {
+            Some(n) => obj.set_named_property("code", env.create_int64(n)?)?,
+            None => obj.set_named_property("code", env.create_string(&self.code)?)?,
+        }
         for (name, value) in &self.props {
             obj.set_named_property(name, env.create_string(value)?)?;
         }
