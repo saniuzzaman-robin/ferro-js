@@ -10,7 +10,7 @@ A Cargo + pnpm (`napi-rs`) monorepo of 21 high-performance, low-memory native No
 | [`@ferro-js/csv`](./packages/csv) | `csv` | `papaparse`, `csv-parse`, `fast-csv` | High-throughput RFC 4180 CSV parse/stringify with zero V8 GC churn |
 | [`@ferro-js/sanitize`](./packages/sanitize) | `ammonia` | `DOMPurify` + `jsdom`, `sanitize-html` | Zero `jsdom` overhead (saves ~80–150 MB RAM), reusable `HtmlSanitizer` |
 | [`@ferro-js/markdown`](./packages/markdown) | `comrak` + `ammonia` | `marked`, `markdown-it`, `remark` | GFM Markdown → sanitized HTML in a single native pass |
-| [`@ferro-js/zip`](./packages/zip) | `zip` + `flate2` | `jszip`, `adm-zip`, `archiver` | Built-in Zip-Slip path validation & Zip-Bomb byte/file limits |
+| [`@ferro-js/zip`](./packages/zip) | `zip` (deflate) | `jszip`, `adm-zip`, `archiver` | Built-in Zip-Slip path validation & Zip-Bomb byte/file limits |
 | [`@ferro-js/html`](./packages/html) | `scraper` + `lol_html` | `cheerio`, `jsdom` | CSS querying, OpenGraph metadata extraction & Cloudflare streaming HTML rewriter |
 | [`@ferro-js/fuzzy`](./packages/fuzzy) | `nucleo-matcher` | `fuse.js`, `minisearch` | Native Helix fuzzy matcher + persistent `FuzzyIndex` in Rust memory |
 | [`@ferro-js/json-validate`](./packages/json-validate) | `jsonschema` + `serde_json` | `ajv` / `zod` on large JSON | Compiled Rust validator + raw JSON string validation before V8 allocation |

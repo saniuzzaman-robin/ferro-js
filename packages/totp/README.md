@@ -1,6 +1,6 @@
 # @ferro-js/totp
 
-RFC 6238 TOTP generator, verifier & `otpauth://` URI builder for Node.js powered by Rust (`totp-rs`).
+RFC 6238 TOTP generator, verifier & `otpauth://` URI builder for Node.js powered by Rust (`hmac` + `sha1`/`sha2` + constant-time `subtle`).
 
 ## Install
 

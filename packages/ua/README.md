@@ -1,6 +1,6 @@
 # @ferro-js/ua
 
-Fast `User-Agent` parser & bot detector for Node.js powered by Rust (`woothee`).
+Fast `User-Agent` parser & bot detector for Node.js powered by Rust (custom zero-dependency implementation).
 
 ## Install
 

@@ -1,6 +1,6 @@
 # @ferro-js/ical
 
-RFC 5545 iCalendar (`.ics`) generator & parser for Node.js powered by Rust (`icalendar`).
+RFC 5545 iCalendar (`.ics`) generator & parser for Node.js powered by Rust (custom zero-dependency implementation).
 
 ## Install
 
