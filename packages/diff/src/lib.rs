@@ -154,10 +154,7 @@ pub fn unified_diff(
         .as_ref()
         .and_then(|o| o.new_header.as_deref())
         .unwrap_or("b");
-    let radius = options
-        .as_ref()
-        .and_then(|o| o.context_radius)
-        .unwrap_or(3) as usize;
+    let radius = options.as_ref().and_then(|o| o.context_radius).unwrap_or(3) as usize;
 
     let diff = TextDiff::configure()
         .algorithm(algo)

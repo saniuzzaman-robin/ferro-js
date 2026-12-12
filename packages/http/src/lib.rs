@@ -121,8 +121,9 @@ fn resolve_url(base_url: Option<&Url>, url: &str) -> Result<Url> {
         Some(base) => base
             .join(url)
             .map_err(|e| Error::from_reason(format!("Failed to join URL '{url}' with base: {e}"))),
-        None => Url::parse(url)
-            .map_err(|e| Error::from_reason(format!("Invalid URL '{url}': {e}"))),
+        None => {
+            Url::parse(url).map_err(|e| Error::from_reason(format!("Invalid URL '{url}': {e}")))
+        }
     }
 }
 
@@ -131,7 +132,10 @@ fn is_retryable_status(status: u16) -> bool {
     matches!(status, 429 | 502 | 503 | 504)
 }
 
-async fn read_body_limited(mut resp: reqwest::Response, max_bytes: Option<usize>) -> Result<Vec<u8>> {
+async fn read_body_limited(
+    mut resp: reqwest::Response,
+    max_bytes: Option<usize>,
+) -> Result<Vec<u8>> {
     if let (Some(limit), Some(len)) = (max_bytes, resp.content_length()) {
         if len as usize > limit {
             return Err(Error::from_reason(format!(
@@ -142,7 +146,11 @@ async fn read_body_limited(mut resp: reqwest::Response, max_bytes: Option<usize>
 
     let initial_cap = resp
         .content_length()
-        .map(|n| (n as usize).min(max_bytes.unwrap_or(usize::MAX)).min(1024 * 1024))
+        .map(|n| {
+            (n as usize)
+                .min(max_bytes.unwrap_or(usize::MAX))
+                .min(1024 * 1024)
+        })
         .unwrap_or(0);
     let mut out = Vec::with_capacity(initial_cap);
 
@@ -168,7 +176,14 @@ async fn execute_request_raw(
     client: &Client,
     cfg: &ClientConfig,
     req: HttpRequestOptions,
-) -> Result<(u16, bool, String, HashMap<String, String>, Vec<String>, Vec<u8>)> {
+) -> Result<(
+    u16,
+    bool,
+    String,
+    HashMap<String, String>,
+    Vec<String>,
+    Vec<u8>,
+)> {
     let method_str = req.method.as_deref().unwrap_or("GET");
     let method = Method::from_bytes(method_str.to_ascii_uppercase().as_bytes())
         .map_err(|e| Error::from_reason(format!("Invalid HTTP method '{method_str}': {e}")))?;
@@ -210,7 +225,9 @@ async fn execute_request_raw(
                 let status = resp.status().as_u16();
                 if attempt < max_retries && is_retryable_status(status) {
                     attempt += 1;
-                    let delay = cfg.retry_delay_ms.saturating_mul(1u64 << (attempt - 1).min(6));
+                    let delay = cfg
+                        .retry_delay_ms
+                        .saturating_mul(1u64 << (attempt - 1).min(6));
                     tokio::time::sleep(Duration::from_millis(delay)).await;
                     continue;
                 }
@@ -244,7 +261,9 @@ async fn execute_request_raw(
             Err(e) => {
                 if attempt < max_retries && (e.is_connect() || e.is_timeout() || e.is_request()) {
                     attempt += 1;
-                    let delay = cfg.retry_delay_ms.saturating_mul(1u64 << (attempt - 1).min(6));
+                    let delay = cfg
+                        .retry_delay_ms
+                        .saturating_mul(1u64 << (attempt - 1).min(6));
                     tokio::time::sleep(Duration::from_millis(delay)).await;
                     continue;
                 }

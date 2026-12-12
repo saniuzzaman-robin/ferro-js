@@ -99,7 +99,9 @@ pub fn extract_text(
             let parsed = Selector::parse(&sel)
                 .map_err(|e| Error::from_reason(format!("Invalid CSS selector '{sel}': {e:?}")))?;
             if norm {
-                Ok(normalize_ws(document.select(&parsed).flat_map(|el| el.text())))
+                Ok(normalize_ws(
+                    document.select(&parsed).flat_map(|el| el.text()),
+                ))
             } else {
                 Ok(document
                     .select(&parsed)
@@ -121,8 +123,8 @@ pub fn extract_metadata(html: String) -> Result<PageMetadata> {
     let meta_sel = Selector::parse("meta").map_err(|e| Error::from_reason(format!("{e:?}")))?;
     let canonical_sel = Selector::parse("link[rel='canonical']")
         .map_err(|e| Error::from_reason(format!("{e:?}")))?;
-    let icon_sel = Selector::parse("link[rel~='icon']")
-        .map_err(|e| Error::from_reason(format!("{e:?}")))?;
+    let icon_sel =
+        Selector::parse("link[rel~='icon']").map_err(|e| Error::from_reason(format!("{e:?}")))?;
 
     let lang = document
         .select(&html_sel)

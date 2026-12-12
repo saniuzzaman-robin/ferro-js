@@ -125,7 +125,10 @@ pub fn read_xlsx(buffer: Buffer, options: Option<ReadXlsxOptions>) -> Result<Vec
 /// Validates Excel's row (1,048,576) and column (16,384) limits to prevent silent truncation.
 #[napi]
 pub fn write_xlsx(sheets: Vec<SheetData>, options: Option<WriteXlsxOptions>) -> Result<Buffer> {
-    let bold_header = options.as_ref().and_then(|o| o.bold_header).unwrap_or(false);
+    let bold_header = options
+        .as_ref()
+        .and_then(|o| o.bold_header)
+        .unwrap_or(false);
     let freeze_header = options
         .as_ref()
         .and_then(|o| o.freeze_header)

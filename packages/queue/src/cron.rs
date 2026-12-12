@@ -43,12 +43,8 @@ fn parse_field(field: &str, min: u32, max: u32, map_7_to_0: bool) -> Result<(u64
         let (start, end) = if range_part == "*" {
             (min, max)
         } else if let Some((a, b)) = range_part.split_once('-') {
-            let s: u32 = a
-                .parse()
-                .map_err(|_| format!("Invalid cron value '{a}'"))?;
-            let e: u32 = b
-                .parse()
-                .map_err(|_| format!("Invalid cron value '{b}'"))?;
+            let s: u32 = a.parse().map_err(|_| format!("Invalid cron value '{a}'"))?;
+            let e: u32 = b.parse().map_err(|_| format!("Invalid cron value '{b}'"))?;
             if s > e {
                 return Err(format!("Cron range start > end in '{range_part}'"));
             }

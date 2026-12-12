@@ -200,8 +200,7 @@ pub fn generate_secret(num_bytes: Option<u32>) -> Result<String> {
         ));
     }
     let mut bytes = vec![0u8; len];
-    getrandom::fill(&mut bytes)
-        .map_err(|e| Error::from_reason(format!("OS CSPRNG error: {e}")))?;
+    getrandom::fill(&mut bytes).map_err(|e| Error::from_reason(format!("OS CSPRNG error: {e}")))?;
     Ok(base32_encode(&bytes))
 }
 

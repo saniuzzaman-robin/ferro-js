@@ -96,9 +96,9 @@ pub fn zip_files(entries: Vec<ZipEntry>, options: Option<ZipOptions>) -> Result<
             writer
                 .start_file(&entry.name, file_opts)
                 .map_err(|e| Error::from_reason(format!("Failed to add '{}': {e}", entry.name)))?;
-            writer
-                .write_all(entry.data.as_ref())
-                .map_err(|e| Error::from_reason(format!("Failed to write '{}': {e}", entry.name)))?;
+            writer.write_all(entry.data.as_ref()).map_err(|e| {
+                Error::from_reason(format!("Failed to write '{}': {e}", entry.name))
+            })?;
         }
         writer
             .finish()

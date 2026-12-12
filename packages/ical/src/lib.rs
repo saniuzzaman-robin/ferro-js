@@ -95,7 +95,13 @@ fn civil_from_days(z: i64) -> (i32, u32, u32) {
 fn parse_rfc3339_to_ics_utc(iso: &str, field: &str) -> Result<String> {
     let s = iso.trim();
     let b = s.as_bytes();
-    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || (b[10] != b'T' && b[10] != b't') || b[13] != b':' || b[16] != b':' {
+    if b.len() < 20
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || (b[10] != b'T' && b[10] != b't')
+        || b[13] != b':'
+        || b[16] != b':'
+    {
         return Err(Error::from_reason(format!(
             "Invalid RFC 3339 timestamp for '{field}' ('{iso}')"
         )));
@@ -145,7 +151,10 @@ fn parse_rfc3339_to_ics_utc(iso: &str, field: &str) -> Result<String> {
 
     let offset_secs: i64 = if rest.eq_ignore_ascii_case("Z") {
         0
-    } else if rest.len() == 6 && (rest.starts_with('+') || rest.starts_with('-')) && rest.as_bytes()[3] == b':' {
+    } else if rest.len() == 6
+        && (rest.starts_with('+') || rest.starts_with('-'))
+        && rest.as_bytes()[3] == b':'
+    {
         let sign: i64 = if rest.starts_with('+') { 1 } else { -1 };
         let oh: i64 = rest[1..3]
             .parse()
@@ -272,10 +281,7 @@ fn push_folded(out: &mut String, line: &str) {
 /// Zero-dependency RFC 5545 iCalendar (`.ics`) generator with UTF-8-safe 75-octet line folding.
 #[napi]
 pub fn generate_ics(input: IcalCalendarInput) -> Result<String> {
-    let prod_id = input
-        .prod_id
-        .as_deref()
-        .unwrap_or("-//ferro-js//ical//EN");
+    let prod_id = input.prod_id.as_deref().unwrap_or("-//ferro-js//ical//EN");
     let mut out = String::with_capacity(256 + input.events.len() * 256);
 
     push_folded(&mut out, "BEGIN:VCALENDAR");
@@ -283,7 +289,10 @@ pub fn generate_ics(input: IcalCalendarInput) -> Result<String> {
     push_folded(&mut out, &format!("PRODID:{prod_id}"));
     push_folded(&mut out, "CALSCALE:GREGORIAN");
     if let Some(method) = &input.method {
-        push_folded(&mut out, &format!("METHOD:{}", method.trim().to_ascii_uppercase()));
+        push_folded(
+            &mut out,
+            &format!("METHOD:{}", method.trim().to_ascii_uppercase()),
+        );
     }
     if let Some(name) = &input.name {
         push_folded(&mut out, &format!("X-WR-CALNAME:{}", escape_text(name)));
@@ -326,7 +335,10 @@ pub fn generate_ics(input: IcalCalendarInput) -> Result<String> {
             push_folded(&mut out, &format!("RRULE:{rrule}"));
         }
         if let Some(status) = &ev.status {
-            push_folded(&mut out, &format!("STATUS:{}", status.trim().to_ascii_uppercase()));
+            push_folded(
+                &mut out,
+                &format!("STATUS:{}", status.trim().to_ascii_uppercase()),
+            );
         }
         push_folded(&mut out, "END:VEVENT");
     }

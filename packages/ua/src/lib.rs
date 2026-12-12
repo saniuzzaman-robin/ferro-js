@@ -100,8 +100,8 @@ fn detect_browser(ua: &str) -> (&'static str, Option<String>) {
     {
         return ("Edge", Some(v));
     }
-    if let Some(v) = extract_version_after(ua, "OPR/")
-        .or_else(|| extract_version_after(ua, "Opera/"))
+    if let Some(v) =
+        extract_version_after(ua, "OPR/").or_else(|| extract_version_after(ua, "Opera/"))
     {
         return ("Opera", Some(v));
     }
@@ -114,8 +114,8 @@ fn detect_browser(ua: &str) -> (&'static str, Option<String>) {
     if let Some(v) = extract_version_after(ua, "Brave/") {
         return ("Brave", Some(v));
     }
-    if let Some(v) = extract_version_after(ua, "Firefox/")
-        .or_else(|| extract_version_after(ua, "FxiOS/"))
+    if let Some(v) =
+        extract_version_after(ua, "Firefox/").or_else(|| extract_version_after(ua, "FxiOS/"))
     {
         return ("Firefox", Some(v));
     }
@@ -126,8 +126,8 @@ fn detect_browser(ua: &str) -> (&'static str, Option<String>) {
         return ("Chrome", Some(v));
     }
     if contains_ci(ua, "Safari/") {
-        let v = extract_version_after(ua, "Version/")
-            .or_else(|| extract_version_after(ua, "Safari/"));
+        let v =
+            extract_version_after(ua, "Version/").or_else(|| extract_version_after(ua, "Safari/"));
         return ("Safari", v);
     }
     if let Some(v) = extract_version_after(ua, "curl/") {
@@ -191,7 +191,9 @@ fn detect_device_type(ua: &str, os: &str, is_bot: bool) -> &'static str {
     if is_bot {
         return "bot";
     }
-    if os == "iPadOS" || contains_ci(ua, "Tablet") || (os == "Android" && !contains_ci(ua, "Mobile"))
+    if os == "iPadOS"
+        || contains_ci(ua, "Tablet")
+        || (os == "Android" && !contains_ci(ua, "Mobile"))
     {
         return "tablet";
     }

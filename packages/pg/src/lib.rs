@@ -60,7 +60,11 @@ enum TypedParam {
     Bytes(Vec<u8>),
 }
 
-fn coerce_param(value: serde_json::Value, expected: Option<&Type>, idx: usize) -> Result<TypedParam> {
+fn coerce_param(
+    value: serde_json::Value,
+    expected: Option<&Type>,
+    idx: usize,
+) -> Result<TypedParam> {
     if value.is_null() {
         return Ok(TypedParam::Null);
     }
@@ -68,7 +72,10 @@ fn coerce_param(value: serde_json::Value, expected: Option<&Type>, idx: usize) -
     match expected {
         Some(&Type::BOOL) => match value {
             serde_json::Value::Bool(b) => Ok(TypedParam::Bool(b)),
-            other => Err(Error::from_reason(format!("Parameter ${} expects boolean, got {other}", idx + 1))),
+            other => Err(Error::from_reason(format!(
+                "Parameter ${} expects boolean, got {other}",
+                idx + 1
+            ))),
         },
         Some(&Type::INT2) => value
             .as_i64()
@@ -93,38 +100,59 @@ fn coerce_param(value: serde_json::Value, expected: Option<&Type>, idx: usize) -
             .map(TypedParam::F64)
             .ok_or_else(|| Error::from_reason(format!("Parameter ${} expects float8", idx + 1))),
         Some(&Type::UUID) => {
-            let s = value
-                .as_str()
-                .ok_or_else(|| Error::from_reason(format!("Parameter ${} expects UUID string", idx + 1)))?;
-            let u = Uuid::parse_str(s)
-                .map_err(|e| Error::from_reason(format!("Parameter ${} invalid UUID '{s}': {e}", idx + 1)))?;
+            let s = value.as_str().ok_or_else(|| {
+                Error::from_reason(format!("Parameter ${} expects UUID string", idx + 1))
+            })?;
+            let u = Uuid::parse_str(s).map_err(|e| {
+                Error::from_reason(format!("Parameter ${} invalid UUID '{s}': {e}", idx + 1))
+            })?;
             Ok(TypedParam::Uuid(u))
         }
         Some(&Type::TIMESTAMPTZ) => {
             let s = value.as_str().ok_or_else(|| {
-                Error::from_reason(format!("Parameter ${} expects ISO-8601 timestamptz string", idx + 1))
+                Error::from_reason(format!(
+                    "Parameter ${} expects ISO-8601 timestamptz string",
+                    idx + 1
+                ))
             })?;
             let dt = DateTime::parse_from_rfc3339(s)
                 .map(|d| d.with_timezone(&Utc))
-                .map_err(|e| Error::from_reason(format!("Parameter ${} invalid timestamptz '{s}': {e}", idx + 1)))?;
+                .map_err(|e| {
+                    Error::from_reason(format!(
+                        "Parameter ${} invalid timestamptz '{s}': {e}",
+                        idx + 1
+                    ))
+                })?;
             Ok(TypedParam::TimestampTz(dt))
         }
         Some(&Type::TIMESTAMP) => {
             let s = value.as_str().ok_or_else(|| {
-                Error::from_reason(format!("Parameter ${} expects ISO timestamp string", idx + 1))
+                Error::from_reason(format!(
+                    "Parameter ${} expects ISO timestamp string",
+                    idx + 1
+                ))
             })?;
             let dt = NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f")
                 .or_else(|_| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S%.f"))
                 .or_else(|_| DateTime::parse_from_rfc3339(s).map(|d| d.naive_utc()))
-                .map_err(|e| Error::from_reason(format!("Parameter ${} invalid timestamp '{s}': {e}", idx + 1)))?;
+                .map_err(|e| {
+                    Error::from_reason(format!(
+                        "Parameter ${} invalid timestamp '{s}': {e}",
+                        idx + 1
+                    ))
+                })?;
             Ok(TypedParam::Timestamp(dt))
         }
         Some(&Type::DATE) => {
             let s = value.as_str().ok_or_else(|| {
-                Error::from_reason(format!("Parameter ${} expects YYYY-MM-DD date string", idx + 1))
+                Error::from_reason(format!(
+                    "Parameter ${} expects YYYY-MM-DD date string",
+                    idx + 1
+                ))
             })?;
-            let d = NaiveDate::parse_from_str(s, "%Y-%m-%d")
-                .map_err(|e| Error::from_reason(format!("Parameter ${} invalid date '{s}': {e}", idx + 1)))?;
+            let d = NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|e| {
+                Error::from_reason(format!("Parameter ${} invalid date '{s}': {e}", idx + 1))
+            })?;
             Ok(TypedParam::Date(d))
         }
         Some(&Type::JSON) | Some(&Type::JSONB) => Ok(TypedParam::Json(value)),
@@ -151,7 +179,12 @@ fn coerce_param(value: serde_json::Value, expected: Option<&Type>, idx: usize) -
                 let n = item
                     .as_i64()
                     .and_then(|v| i32::try_from(v).ok())
-                    .ok_or_else(|| Error::from_reason(format!("Parameter ${} array element must be int4", idx + 1)))?;
+                    .ok_or_else(|| {
+                        Error::from_reason(format!(
+                            "Parameter ${} array element must be int4",
+                            idx + 1
+                        ))
+                    })?;
                 out.push(n);
             }
             Ok(TypedParam::I32Array(out))
@@ -162,9 +195,9 @@ fn coerce_param(value: serde_json::Value, expected: Option<&Type>, idx: usize) -
             })?;
             let mut out = Vec::with_capacity(arr.len());
             for item in arr {
-                let n = item
-                    .as_i64()
-                    .ok_or_else(|| Error::from_reason(format!("Parameter ${} array element must be int8", idx + 1)))?;
+                let n = item.as_i64().ok_or_else(|| {
+                    Error::from_reason(format!("Parameter ${} array element must be int8", idx + 1))
+                })?;
                 out.push(n);
             }
             Ok(TypedParam::I64Array(out))
@@ -176,14 +209,22 @@ fn coerce_param(value: serde_json::Value, expected: Option<&Type>, idx: usize) -
                     let b = item
                         .as_u64()
                         .and_then(|v| u8::try_from(v).ok())
-                        .ok_or_else(|| Error::from_reason(format!("Parameter ${} bytea expects byte array", idx + 1)))?;
+                        .ok_or_else(|| {
+                            Error::from_reason(format!(
+                                "Parameter ${} bytea expects byte array",
+                                idx + 1
+                            ))
+                        })?;
                     out.push(b);
                 }
                 Ok(TypedParam::Bytes(out))
             } else if let Some(s) = value.as_str() {
                 Ok(TypedParam::Bytes(s.as_bytes().to_vec()))
             } else {
-                Err(Error::from_reason(format!("Parameter ${} expects bytea array or string", idx + 1)))
+                Err(Error::from_reason(format!(
+                    "Parameter ${} expects bytea array or string",
+                    idx + 1
+                )))
             }
         }
         _ => match value {
@@ -317,7 +358,9 @@ fn cell_to_json(row: &Row, idx: usize) -> serde_json::Value {
             .try_get::<_, Option<Vec<String>>>(idx)
             .ok()
             .flatten()
-            .map(|v| serde_json::Value::Array(v.into_iter().map(serde_json::Value::String).collect()))
+            .map(|v| {
+                serde_json::Value::Array(v.into_iter().map(serde_json::Value::String).collect())
+            })
             .unwrap_or(serde_json::Value::Null),
         Type::INT4_ARRAY => row
             .try_get::<_, Option<Vec<i32>>>(idx)
@@ -360,11 +403,12 @@ fn row_to_json(row: &Row) -> serde_json::Value {
 fn build_rustls_connector() -> Result<MakeRustlsConnect> {
     let mut root_store = RootCertStore::empty();
     root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .with_safe_default_protocol_versions()
-        .map_err(|e| Error::from_reason(format!("Failed to configure rustls TLS: {e}")))?
-        .with_root_certificates(root_store)
-        .with_no_client_auth();
+    let config =
+        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(|e| Error::from_reason(format!("Failed to configure rustls TLS: {e}")))?
+            .with_root_certificates(root_store)
+            .with_no_client_auth();
     Ok(MakeRustlsConnect::new(config))
 }
 
@@ -515,10 +559,9 @@ impl PgPool {
                 .map_err(|e| Error::from_reason(format!("Postgres prepare error: {e}")))?;
             let owned = convert_params(q.params, stmt.params())?;
             let refs = param_refs(&owned);
-            let rows = tx
-                .query(&stmt, &refs)
-                .await
-                .map_err(|e| Error::from_reason(format!("Postgres transaction query error: {e}")))?;
+            let rows = tx.query(&stmt, &refs).await.map_err(|e| {
+                Error::from_reason(format!("Postgres transaction query error: {e}"))
+            })?;
             let json_rows: Vec<serde_json::Value> = rows.iter().map(row_to_json).collect();
             let row_count = json_rows.len() as u32;
             results.push(PgQueryResult {

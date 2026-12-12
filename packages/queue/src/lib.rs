@@ -554,17 +554,18 @@ impl Queue {
         match res {
             Ok(_) => Ok(ids),
             Err(err) if err.code() == Some("NOSCRIPT") => {
-                ENQUEUE_SCRIPT
-                    .load_async(&mut conn)
-                    .await
-                    .map_err(|e| Error::from_reason(format!("Failed to load enqueue script: {e}")))?;
+                ENQUEUE_SCRIPT.load_async(&mut conn).await.map_err(|e| {
+                    Error::from_reason(format!("Failed to load enqueue script: {e}"))
+                })?;
                 let _: Vec<i64> = pipe
                     .query_async(&mut conn)
                     .await
                     .map_err(|e| Error::from_reason(format!("Failed to enqueue batch: {e}")))?;
                 Ok(ids)
             }
-            Err(err) => Err(Error::from_reason(format!("Failed to enqueue batch: {err}"))),
+            Err(err) => Err(Error::from_reason(format!(
+                "Failed to enqueue batch: {err}"
+            ))),
         }
     }
 

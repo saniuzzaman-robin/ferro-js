@@ -76,7 +76,9 @@ pub fn fuzzy_search(
         .enumerate()
         .filter_map(|(idx, value)| {
             let haystack = Utf32Str::new(value, &mut buf);
-            pattern.score(haystack, &mut matcher).map(|score| (idx, score))
+            pattern
+                .score(haystack, &mut matcher)
+                .map(|score| (idx, score))
         })
         .collect();
 
@@ -118,8 +120,14 @@ pub struct FuzzyIndex {
 impl FuzzyIndex {
     #[napi(constructor)]
     pub fn new(items: Vec<String>) -> Self {
-        let encoded = items.iter().map(|s| Utf32String::from(s.as_str())).collect();
-        Self { raw: items, encoded }
+        let encoded = items
+            .iter()
+            .map(|s| Utf32String::from(s.as_str()))
+            .collect();
+        Self {
+            raw: items,
+            encoded,
+        }
     }
 
     #[napi(getter)]

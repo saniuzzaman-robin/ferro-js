@@ -701,7 +701,9 @@ impl WsServer {
 
                     let handshake_res = accept_hdr_async_with_config(
                         stream,
-                        |req: &Request, resp: Response| -> std::result::Result<Response, ErrorResponse> {
+                        |req: &Request,
+                         resp: Response|
+                         -> std::result::Result<Response, ErrorResponse> {
                             if conn_hub.connection_count() >= max_connections {
                                 let err = tokio_tungstenite::tungstenite::http::Response::builder()
                                     .status(503)
@@ -713,10 +715,11 @@ impl WsServer {
                             let req_path = req.uri().path();
                             if let Some(ref expected) = conn_expected_path {
                                 if normalize_path(req_path) != expected.as_str() {
-                                    let err = tokio_tungstenite::tungstenite::http::Response::builder()
-                                        .status(404)
-                                        .body(Some("Not Found".to_owned()))
-                                        .unwrap();
+                                    let err =
+                                        tokio_tungstenite::tungstenite::http::Response::builder()
+                                            .status(404)
+                                            .body(Some("Not Found".to_owned()))
+                                            .unwrap();
                                     return Err(err);
                                 }
                             }
@@ -728,10 +731,11 @@ impl WsServer {
                                     .and_then(|v| v.to_str().ok())
                                     .is_some_and(|o| origins.contains(o));
                                 if !origin_ok {
-                                    let err = tokio_tungstenite::tungstenite::http::Response::builder()
-                                        .status(403)
-                                        .body(Some("Origin not allowed".to_owned()))
-                                        .unwrap();
+                                    let err =
+                                        tokio_tungstenite::tungstenite::http::Response::builder()
+                                            .status(403)
+                                            .body(Some("Origin not allowed".to_owned()))
+                                            .unwrap();
                                     return Err(err);
                                 }
                             }
@@ -777,13 +781,12 @@ impl WsServer {
                     let mut close_reason: Option<String> = None;
 
                     let heartbeat_enabled = ping_interval_ms > 0;
-                    let mut ping_ticker = tokio::time::interval(Duration::from_millis(
-                        if heartbeat_enabled {
+                    let mut ping_ticker =
+                        tokio::time::interval(Duration::from_millis(if heartbeat_enabled {
                             ping_interval_ms
                         } else {
                             3_600_000
-                        },
-                    ));
+                        }));
                     ping_ticker.tick().await; // skip immediate tick
                     let mut last_activity = Instant::now();
                     let max_idle = Duration::from_millis(ping_interval_ms + ping_timeout_ms);
@@ -1062,9 +1065,10 @@ impl WsServer {
         except_socket_id: Option<String>,
     ) -> Result<u32> {
         let encoded = encode_event_envelope(&event, &data)?;
-        let count = self
-            .hub
-            .broadcast_cmd(OutboundCmd::Text(encoded.clone()), except_socket_id.as_deref());
+        let count = self.hub.broadcast_cmd(
+            OutboundCmd::Text(encoded.clone()),
+            except_socket_id.as_deref(),
+        );
         self.publish_bus(BusPayload::BroadcastText {
             text: encoded.to_string(),
         });
@@ -1084,12 +1088,7 @@ impl WsServer {
 
     /// Gracefully disconnect a single socket with an optional RFC 6455 close code & reason.
     #[napi]
-    pub fn disconnect(
-        &self,
-        socket_id: String,
-        code: Option<u32>,
-        reason: Option<String>,
-    ) -> bool {
+    pub fn disconnect(&self, socket_id: String, code: Option<u32>, reason: Option<String>) -> bool {
         let close = code.map(|c| (c.min(u16::MAX as u32) as u16, reason.unwrap_or_default()));
         self.hub.send_cmd(&socket_id, OutboundCmd::Close(close))
     }
