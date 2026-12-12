@@ -8,18 +8,29 @@ export interface TotpOptions {
   algorithm?: string
   /** Number of digits: 6 (default) to 8. */
   digits?: number
-  /** Allowed time-step skew on each side during verification (default: 1). */
+  /** Allowed time-step skew on each side during verification (default: 1, maximum: 10). */
   skew?: number
   /** Time step duration in seconds (default: 30). */
   step?: number
   /** Optional Unix timestamp in seconds (defaults to current system time). */
   timestamp?: number
+  /**
+   * Replay guard for verification: counters (`floor(timestamp / step)`) less than or equal to
+   * this value are rejected. Store the counter returned by `verifyTotpCounter` after each
+   * successful login and pass it back here.
+   */
+  lastUsedCounter?: number
 }
 export interface HotpOptions {
   /** Hash algorithm: `"SHA1"` (default), `"SHA256"`, or `"SHA512"`. */
   algorithm?: string
   /** Number of digits: 6 (default) to 8. */
   digits?: number
+  /**
+   * Look-ahead window for `verifyHotp`: counters `counter..=counter + window` are tried
+   * (default: 0, maximum: 100). Ignored by `generateHotp`.
+   */
+  window?: number
 }
 export interface OtpAuthOptions {
   secret: string
@@ -37,10 +48,21 @@ export declare function generateHotp(secretBase32: string, counter: number, opti
 export declare function generateTotp(secretBase32: string, options?: TotpOptions | undefined | null): string
 /**
  * Verify a TOTP code in constant time and return the matched time-step delta (e.g. `-1`, `0`, `+1`),
- * or `null` if invalid. Useful for preventing code replay attacks.
+ * or `null` if invalid. Pass `lastUsedCounter` to reject replays; see `verifyTotpCounter`.
  */
 export declare function verifyTotpDelta(secretBase32: string, token: string, options?: TotpOptions | undefined | null): number | null
+/**
+ * Verify a TOTP code in constant time and return the absolute time-step counter it matched, or
+ * `null` if invalid. Persist the counter and pass it as `lastUsedCounter` on the next call so a
+ * code can't be used twice within its validity window.
+ */
+export declare function verifyTotpCounter(secretBase32: string, token: string, options?: TotpOptions | undefined | null): number | null
 /** Verify a user-supplied TOTP code in constant time against a Base32 secret. */
 export declare function verifyTotp(secretBase32: string, token: string, options?: TotpOptions | undefined | null): boolean
+/**
+ * Verify an RFC 4226 HOTP code in constant time. Tries `counter..=counter + window` and returns
+ * the matching counter (store `matched + 1` as the next expected counter), or `null` if invalid.
+ */
+export declare function verifyHotp(secretBase32: string, token: string, counter: number, options?: HotpOptions | undefined | null): number | null
 /** Build an RFC-compliant `otpauth://totp/...` URI for QR enrollment in authenticator apps. */
 export declare function buildOtpAuthUrl(options: OtpAuthOptions): string

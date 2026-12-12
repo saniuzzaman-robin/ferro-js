@@ -5,7 +5,9 @@ import {
   generateHotp,
   generateSecret,
   generateTotp,
+  verifyHotp,
   verifyTotp,
+  verifyTotpCounter,
   verifyTotpDelta,
 } from './index.js';
 
@@ -43,4 +45,33 @@ test('generateSecret, verifyTotpDelta, and buildOtpAuthUrl work end-to-end', () 
 
 test('generateTotp rejects invalid Base32 secret cleanly', () => {
   assert.throws(() => generateTotp('!!!not-base32!!!'), /Invalid Base32/);
+});
+
+test('verifyTotpCounter returns the absolute counter and lastUsedCounter blocks replays', () => {
+  const ts = 1_700_000_010;
+  const counter = Math.floor(ts / 30);
+  const code = generateTotp(RFC_SECRET_B32, { timestamp: ts });
+  assert.equal(verifyTotpCounter(RFC_SECRET_B32, code, { timestamp: ts }), counter);
+  // Same code again after the counter was stored: rejected, even though it's still in the window.
+  assert.equal(verifyTotpCounter(RFC_SECRET_B32, code, { timestamp: ts, lastUsedCounter: counter }), null);
+  assert.equal(verifyTotp(RFC_SECRET_B32, code, { timestamp: ts + 30, lastUsedCounter: counter }), false);
+  assert.equal(verifyTotp(RFC_SECRET_B32, code, { timestamp: ts, lastUsedCounter: counter - 1 }), true);
+});
+
+test('secrets shorter than 16 bytes and skew above 10 are rejected', () => {
+  const short = 'GEZDGNBVGY3TQOJQ'; // 10 bytes
+  assert.throws(() => generateTotp(short), /too short/);
+  assert.throws(() => verifyTotp(short, '123456'), /too short/);
+  assert.throws(() => buildOtpAuthUrl({ secret: short, issuer: 'x', accountName: 'y' }), /too short/);
+  assert.throws(() => verifyTotp(RFC_SECRET_B32, '123456', { skew: 11 }), /skew must be <= 10/);
+  assert.equal(verifyTotp(RFC_SECRET_B32, '000000', { skew: 10, timestamp: 59 }), false);
+});
+
+test('verifyHotp matches the RFC 4226 vectors and honours the look-ahead window', () => {
+  assert.equal(verifyHotp(RFC_SECRET_B32, '755224', 0), 0);
+  assert.equal(verifyHotp(RFC_SECRET_B32, '287082', 0), null);
+  assert.equal(verifyHotp(RFC_SECRET_B32, '287082', 0, { window: 1 }), 1);
+  assert.equal(verifyHotp(RFC_SECRET_B32, '359152', 0, { window: 5 }), 2);
+  assert.throws(() => verifyHotp(RFC_SECRET_B32, '755224', 0, { window: 101 }), /window/);
+  assert.throws(() => verifyHotp(RFC_SECRET_B32, '755224', -1), /counter/);
 });

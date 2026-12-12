@@ -310,11 +310,13 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { generateSecret, generateHotp, generateTotp, verifyTotpDelta, verifyTotp, buildOtpAuthUrl } = nativeBinding
+const { generateSecret, generateHotp, generateTotp, verifyTotpDelta, verifyTotpCounter, verifyTotp, verifyHotp, buildOtpAuthUrl } = nativeBinding
 
 module.exports.generateSecret = generateSecret
 module.exports.generateHotp = generateHotp
 module.exports.generateTotp = generateTotp
 module.exports.verifyTotpDelta = verifyTotpDelta
+module.exports.verifyTotpCounter = verifyTotpCounter
 module.exports.verifyTotp = verifyTotp
+module.exports.verifyHotp = verifyHotp
 module.exports.buildOtpAuthUrl = buildOtpAuthUrl
