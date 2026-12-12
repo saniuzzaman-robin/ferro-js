@@ -38,6 +38,8 @@ importers:
 
   packages/qr: {}
 
+  packages/queue: {}
+
   packages/redis: {}
 
   packages/sanitize: {}

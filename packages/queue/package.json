@@ -1,0 +1,54 @@
+{
+  "name": "@ferro-js/queue",
+  "version": "0.1.0",
+  "description": "High-throughput, low-RAM Redis job queue & worker engine (BullMQ alternative) powered by Rust + Tokio",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md"
+  ],
+  "keywords": [
+    "queue",
+    "bullmq",
+    "redis",
+    "jobs",
+    "worker",
+    "cron",
+    "background-jobs",
+    "rust",
+    "napi"
+  ],
+  "engines": {
+    "node": ">= 18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "napi": {
+    "name": "ferro-js-queue",
+    "triples": {
+      "defaults": false,
+      "additional": [
+        "x86_64-apple-darwin",
+        "aarch64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+        "x86_64-pc-windows-msvc"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "napi build --platform --release",
+    "build:debug": "napi build --platform",
+    "test": "node --test"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/saniuzzaman-robin/ferro-js.git",
+    "directory": "packages/queue"
+  }
+}

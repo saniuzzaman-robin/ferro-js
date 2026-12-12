@@ -1,6 +1,6 @@
 # ferro-js
 
-A Cargo + pnpm (`napi-rs`) monorepo of 19 high-performance, low-memory native Node.js libraries powered by Rust, targeting underserved gaps in the npm ecosystem.
+A Cargo + pnpm (`napi-rs`) monorepo of 20 high-performance, low-memory native Node.js libraries powered by Rust, targeting underserved gaps in the npm ecosystem.
 
 ## Packages
 
@@ -18,13 +18,14 @@ A Cargo + pnpm (`napi-rs`) monorepo of 19 high-performance, low-memory native No
 | [`@ferro-js/qr`](./packages/qr) | `fast_qr` + `rqrr` | `qrcode`, `jsqr` | Microsecond SVG/PNG generation + native QR decoding |
 | [`@ferro-js/geoip`](./packages/geoip) | `maxminddb` | `maxmind` | Zero-V8-heap `.mmdb` Country/City/ASN lookups |
 | [`@ferro-js/phone`](./packages/phone) | `phonenumber` | `libphonenumber-js` | Fast E.164 / international phone parsing & validation |
-| [`@ferro-js/ua`](./packages/ua) | `woothee` | `ua-parser-js` | High-speed `User-Agent` parsing & bot detection |
-| [`@ferro-js/totp`](./packages/totp) | `totp-rs` | `otplib`, `speakeasy` | RFC 6238 TOTP generation, skew verification & `otpauth://` URIs |
-| [`@ferro-js/ical`](./packages/ical) | `icalendar` | `ical-generator`, `node-ical` | RFC 5545 `.ics` calendar generation & parsing |
+| [`@ferro-js/ua`](./packages/ua) | Custom zero-dep Rust | `ua-parser-js` | High-speed `User-Agent` parsing & bot detection (346 KB binary) |
+| [`@ferro-js/totp`](./packages/totp) | `hmac` + `sha1`/`sha2` + `subtle` | `otplib`, `speakeasy` | Constant-time RFC 4226/6238 TOTP generation, skew verification & `otpauth://` URIs |
+| [`@ferro-js/ical`](./packages/ical) | Custom zero-dep Rust | `ical-generator`, `node-ical` | RFC 5545 `.ics` calendar generation & parsing (362 KB binary) |
 | [`@ferro-js/http`](./packages/http) | `reqwest` + `tokio` + `rustls` | `axios`, `got` | Multi-threaded HTTP/2 pool, brotli/zstd, parallel `requestBatch` off Node's event loop |
 | [`@ferro-js/redis`](./packages/redis) | `deadpool-redis` + `tokio` | `ioredis`, `node-redis` | Multi-threaded pooled async Redis + native single-round-trip `pipeline` |
-| [`@ferro-js/pg`](./packages/pg) | `tokio-postgres` + `deadpool-postgres` | `pg` | Binary-protocol Postgres pool, prepared-statement cache & concurrent `queryBatch` |
-| [`@ferro-js/mongo`](./packages/mongo) | `mongodb` + `tokio` | `mongodb`, `mongoose` | Native Rust BSON decoding & multi-threaded connection pool |
+| [`@ferro-js/pg`](./packages/pg) | `tokio-postgres` + `deadpool-postgres` | `pg` | Binary-protocol Postgres pool, prepared-statement cache, transactions & concurrent `queryBatch` |
+| [`@ferro-js/mongo`](./packages/mongo) | `mongodb` + `tokio` | `mongodb`, `mongoose` | Native Rust BSON/Extended JSON decoding & multi-threaded connection pool |
+| [`@ferro-js/queue`](./packages/queue) | `deadpool-redis` + `tokio` + Lua | `bullmq`, `bee-queue` | Atomic Redis job queue, Tokio worker, auto lock renewal, retries, delayed jobs & 5-field cron |
 
 ## Build & Test
 
