@@ -52,3 +52,37 @@ test('BigInt, Date, large integers and undefined convert like JSON', () => {
   assert.equal(required.isValid({ x: undefined }), false);
   assert.equal(new CompiledSchema({ type: 'array', items: { type: 'null' } }).isValid([undefined, () => 1]), true);
 });
+
+test('errors include keyword and schemaPath', () => {
+  const s = new CompiledSchema({ type: 'object', required: ['a'], properties: { b: { type: 'number' } } });
+  const { errors } = s.validate({ b: 'x' });
+  const byKeyword = Object.fromEntries(errors.map((e) => [e.keyword, e]));
+  assert.equal(byKeyword.required.schemaPath, '/required');
+  assert.equal(byKeyword.type.schemaPath, '/properties/b/type');
+  assert.equal(byKeyword.type.path, '/b');
+});
+
+test('validateFormats enforces format keywords only when enabled', () => {
+  const schema = { type: 'string', format: 'email' };
+  assert.equal(new CompiledSchema(schema).isValid('not-an-email'), true);
+  const strict = new CompiledSchema(schema, { validateFormats: true });
+  assert.equal(strict.isValid('not-an-email'), false);
+  assert.equal(strict.isValid('a@example.com'), true);
+});
+
+test('maxErrors caps the collected errors', () => {
+  const schema = { type: 'array', items: { type: 'number' } };
+  const value = Array.from({ length: 500 }, () => 'x');
+  assert.equal(new CompiledSchema(schema).validate(value).errors.length, 100);
+  assert.equal(new CompiledSchema(schema, { maxErrors: 3 }).validate(value).errors.length, 3);
+});
+
+test('schemas option registers local schemas for $ref', () => {
+  const s = new CompiledSchema(
+    { type: 'object', properties: { age: { $ref: 'urn:ferro:age' } } },
+    { schemas: { 'urn:ferro:age': { type: 'integer', minimum: 0 } } },
+  );
+  assert.equal(s.isValid({ age: 5 }), true);
+  assert.equal(s.isValid({ age: -1 }), false);
+  assert.throws(() => new CompiledSchema({}, { schemas: [] }), /schemas/);
+});
