@@ -111,9 +111,6 @@ fn detect_browser(ua: &str) -> (&'static str, Option<String>) {
     if let Some(v) = extract_version_after(ua, "Vivaldi/") {
         return ("Vivaldi", Some(v));
     }
-    if let Some(v) = extract_version_after(ua, "Brave/") {
-        return ("Brave", Some(v));
-    }
     if let Some(v) =
         extract_version_after(ua, "Firefox/").or_else(|| extract_version_after(ua, "FxiOS/"))
     {
@@ -126,9 +123,9 @@ fn detect_browser(ua: &str) -> (&'static str, Option<String>) {
         return ("Chrome", Some(v));
     }
     if contains_ci(ua, "Safari/") {
-        let v =
-            extract_version_after(ua, "Version/").or_else(|| extract_version_after(ua, "Safari/"));
-        return ("Safari", v);
+        // `Safari/` carries the WebKit build (e.g. 605.1.15), not the browser version, so only
+        // `Version/` is trusted.
+        return ("Safari", extract_version_after(ua, "Version/"));
     }
     if let Some(v) = extract_version_after(ua, "curl/") {
         return ("curl", Some(v));

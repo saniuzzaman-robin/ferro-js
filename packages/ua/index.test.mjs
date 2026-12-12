@@ -41,3 +41,9 @@ test('isBot and parseUserAgent detect search & AI crawlers', () => {
     assert.equal(parsed.deviceType, 'bot');
   }
 });
+
+test('Safari without a Version/ token has no version instead of reporting the WebKit build', () => {
+  const r = parseUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Safari/605.1.15');
+  assert.equal(r.browser, 'Safari');
+  assert.equal(r.browserVersion, undefined);
+});
