@@ -48,6 +48,8 @@ importers:
 
   packages/ua: {}
 
+  packages/ws: {}
+
   packages/xlsx: {}
 
   packages/zip: {}

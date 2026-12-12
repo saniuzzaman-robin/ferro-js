@@ -1,6 +1,6 @@
 # ferro-js
 
-A Cargo + pnpm (`napi-rs`) monorepo of 20 high-performance, low-memory native Node.js libraries powered by Rust, targeting underserved gaps in the npm ecosystem.
+A Cargo + pnpm (`napi-rs`) monorepo of 21 high-performance, low-memory native Node.js libraries powered by Rust, targeting underserved gaps in the npm ecosystem.
 
 ## Packages
 
@@ -26,6 +26,7 @@ A Cargo + pnpm (`napi-rs`) monorepo of 20 high-performance, low-memory native No
 | [`@ferro-js/pg`](./packages/pg) | `tokio-postgres` + `deadpool-postgres` | `pg` | Binary-protocol Postgres pool, prepared-statement cache, transactions & concurrent `queryBatch` |
 | [`@ferro-js/mongo`](./packages/mongo) | `mongodb` + `tokio` | `mongodb`, `mongoose` | Native Rust BSON/Extended JSON decoding & multi-threaded connection pool |
 | [`@ferro-js/queue`](./packages/queue) | `deadpool-redis` + `tokio` + Lua | `bullmq`, `bee-queue` | Atomic Redis job queue, Tokio worker, auto lock renewal, retries, delayed jobs & 5-field cron |
+| [`@ferro-js/ws`](./packages/ws) | `tokio-tungstenite` + `tokio` + `redis` | `socket.io`, `ws` | RFC 6455 WebSocket server with rooms, metadata, heartbeats, CSWSH protection & Redis Pub/Sub scaling |
 
 ## Build & Test
 

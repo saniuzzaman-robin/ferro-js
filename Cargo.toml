@@ -21,6 +21,7 @@ members = [
   "packages/pg",
   "packages/mongo",
   "packages/queue",
+  "packages/ws",
 ]
 
 [workspace.package]

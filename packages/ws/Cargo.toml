@@ -1,0 +1,24 @@
+[package]
+name = "ferro-js-ws"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "2", default-features = false, features = ["napi8", "serde-json", "async", "tokio_rt"] }
+napi-derive.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["net", "sync", "time", "rt", "macros"] }
+tokio-tungstenite = "0.28"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+bytes = "1"
+parking_lot = "0.12"
+uuid = { version = "1", features = ["v4"] }
+redis = { version = "1", default-features = false, features = ["tokio-comp", "tokio-rustls-comp", "tls-rustls-webpki-roots"] }
+
+[build-dependencies]
+napi-build.workspace = true
