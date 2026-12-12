@@ -9,8 +9,16 @@ export interface DiffChunk {
   value: string
 }
 export interface DiffOptions {
-  /** Diff algorithm: `"myers"` (default), `"patience"`, or `"lcs"`. */
+  /**
+   * Diff algorithm: `"myers"` (default), `"patience"`, or `"lcs"`.
+   * `"lcs"` is O(N*M) in memory and is refused for very large inputs.
+   */
   algorithm?: string
+  /**
+   * Give up after this many milliseconds and return an approximate
+   * (still valid, but possibly larger) diff. Default: no limit.
+   */
+  timeoutMs?: number
 }
 export interface UnifiedDiffOptions {
   /** Header for the old file (default: `"a"`). */
@@ -19,8 +27,16 @@ export interface UnifiedDiffOptions {
   newHeader?: string
   /** Context lines around each hunk (default: 3). */
   contextRadius?: number
-  /** Diff algorithm: `"myers"` (default), `"patience"`, or `"lcs"`. */
+  /**
+   * Diff algorithm: `"myers"` (default), `"patience"`, or `"lcs"`.
+   * `"lcs"` is O(N*M) in memory and is refused for very large inputs.
+   */
   algorithm?: string
+  /**
+   * Give up after this many milliseconds and return an approximate
+   * (still valid, but possibly larger) diff. Default: no limit.
+   */
+  timeoutMs?: number
 }
 export interface DiffStats {
   insertions: number

@@ -16,3 +16,26 @@ test('diffLines, diffWords, diffChars, diffStats, and unifiedDiff compute accura
   assert.ok(diffChars('cat', 'cut').some((c) => c.tag === 'insert'));
   assert.ok(unifiedDiff('a\nb\n', 'a\nc\n').includes('+c'));
 });
+
+test('lcs refuses inputs whose O(N*M) table would exhaust memory', () => {
+  const a = Array.from({ length: 50_000 }, (_, i) => `a${i}`).join('\n');
+  const b = Array.from({ length: 50_000 }, (_, i) => `b${i}`).join('\n');
+  assert.throws(() => diffLines(a, b, { algorithm: 'lcs' }), /exceeds the 25000000-cell limit/);
+  assert.throws(() => unifiedDiff(a, b, { algorithm: 'lcs' }), /cell limit/);
+  // Large but mostly identical inputs are fine: the shared prefix/suffix is not tabled.
+  const big = Array.from({ length: 50_000 }, (_, i) => `line ${i}`).join('\n');
+  const changed = big.replace('line 25000\n', 'line X\n');
+  const stats = diffStats(big, changed, { algorithm: 'lcs' });
+  assert.equal(stats.insertions, 1);
+  assert.equal(stats.deletions, 1);
+  // myers handles the large dissimilar case.
+  assert.ok(diffLines(a, b).length > 0);
+});
+
+test('timeoutMs still yields a valid diff that reconstructs the new text', () => {
+  const a = Array.from({ length: 20_000 }, (_, i) => `${i % 7} ${i}`).join('\n');
+  const b = Array.from({ length: 20_000 }, (_, i) => `${i % 5} ${i}`).join('\n');
+  const chunks = diffLines(a, b, { timeoutMs: 1 });
+  const rebuilt = chunks.filter((c) => c.tag !== 'delete').map((c) => c.value).join('');
+  assert.equal(rebuilt, b);
+});
