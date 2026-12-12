@@ -5,7 +5,7 @@ use lol_html::html_content::{ContentType, Element};
 use lol_html::{rewrite_str, ElementContentHandlers, RewriteStrSettings, Selector as LolSelector};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use scraper::{Html, Selector};
+use scraper::{ElementRef, Html, Node, Selector};
 
 #[napi(object)]
 pub struct HtmlElement {
@@ -22,7 +22,10 @@ pub struct PageMetadata {
     pub canonical: Option<String>,
     pub lang: Option<String>,
     pub favicon: Option<String>,
+    /// `og:*` tags by name (first occurrence wins).
     pub og: HashMap<String, String>,
+    /// Every `og:image` value in document order (pages may declare several).
+    pub og_images: Vec<String>,
     pub twitter: HashMap<String, String>,
 }
 
@@ -47,6 +50,84 @@ fn normalize_ws(chunks: impl Iterator<Item = impl AsRef<str>>) -> String {
         }
     }
     out
+}
+
+/// Elements whose subtree is never visible text.
+const NON_TEXT_TAGS: [&str; 4] = ["script", "style", "noscript", "template"];
+
+/// Elements that start and end a new line of text.
+const BLOCK_TAGS: [&str; 32] = [
+    "address",
+    "article",
+    "aside",
+    "blockquote",
+    "br",
+    "dd",
+    "details",
+    "div",
+    "dl",
+    "dt",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "hr",
+    "li",
+    "main",
+    "nav",
+    "ol",
+    "p",
+    "pre",
+    "section",
+    "table",
+    "tr",
+];
+
+fn push_break(out: &mut String) {
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+}
+
+/// Append the visible text under `el`: skips script/style/noscript/template subtrees and puts a
+/// line break around block elements (and a space between table cells) so words don't fuse.
+fn collect_text(el: ElementRef, out: &mut String) {
+    for child in el.children() {
+        match child.value() {
+            Node::Text(t) => out.push_str(t),
+            Node::Element(e) => {
+                let name = e.name();
+                if NON_TEXT_TAGS.contains(&name) {
+                    continue;
+                }
+                let Some(child_el) = ElementRef::wrap(child) else {
+                    continue;
+                };
+                let block = BLOCK_TAGS.contains(&name);
+                if block {
+                    push_break(out);
+                } else if (name == "td" || name == "th")
+                    && !out.is_empty()
+                    && !out.ends_with(['\n', ' '])
+                {
+                    out.push(' ');
+                }
+                collect_text(child_el, out);
+                if block {
+                    push_break(out);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Query elements matching a CSS selector and return their tag, text, inner HTML, and attributes.
@@ -87,30 +168,23 @@ pub fn extract_text(
 ) -> Result<String> {
     let document = Html::parse_document(&html);
     let norm = normalize_whitespace.unwrap_or(false);
+    let mut out = String::new();
     match selector {
-        None => {
-            if norm {
-                Ok(normalize_ws(document.root_element().text()))
-            } else {
-                Ok(document.root_element().text().collect::<Vec<_>>().join(""))
-            }
-        }
+        None => collect_text(document.root_element(), &mut out),
         Some(sel) => {
             let parsed = Selector::parse(&sel)
                 .map_err(|e| Error::from_reason(format!("Invalid CSS selector '{sel}': {e:?}")))?;
-            if norm {
-                Ok(normalize_ws(
-                    document.select(&parsed).flat_map(|el| el.text()),
-                ))
-            } else {
-                Ok(document
-                    .select(&parsed)
-                    .flat_map(|el| el.text())
-                    .collect::<Vec<_>>()
-                    .join(""))
+            for el in document.select(&parsed) {
+                push_break(&mut out);
+                collect_text(el, &mut out);
             }
         }
     }
+    Ok(if norm {
+        normalize_ws(std::iter::once(out))
+    } else {
+        out
+    })
 }
 
 /// Extract `<title>`, `<meta name="description">`, canonical link, `lang`, favicon, OpenGraph (`og:*`), and Twitter Card tags.
@@ -121,10 +195,10 @@ pub fn extract_metadata(html: String) -> Result<PageMetadata> {
     let html_sel = Selector::parse("html").map_err(|e| Error::from_reason(format!("{e:?}")))?;
     let title_sel = Selector::parse("title").map_err(|e| Error::from_reason(format!("{e:?}")))?;
     let meta_sel = Selector::parse("meta").map_err(|e| Error::from_reason(format!("{e:?}")))?;
-    let canonical_sel = Selector::parse("link[rel='canonical']")
+    let canonical_sel = Selector::parse("link[rel~='canonical' i]")
         .map_err(|e| Error::from_reason(format!("{e:?}")))?;
     let icon_sel =
-        Selector::parse("link[rel~='icon']").map_err(|e| Error::from_reason(format!("{e:?}")))?;
+        Selector::parse("link[rel~='icon' i]").map_err(|e| Error::from_reason(format!("{e:?}")))?;
 
     let lang = document
         .select(&html_sel)
@@ -155,6 +229,7 @@ pub fn extract_metadata(html: String) -> Result<PageMetadata> {
 
     let mut description = None;
     let mut og = HashMap::new();
+    let mut og_images = Vec::new();
     let mut twitter = HashMap::new();
 
     for meta in document.select(&meta_sel) {
@@ -166,13 +241,19 @@ pub fn extract_metadata(html: String) -> Result<PageMetadata> {
             if lower == "description" && description.is_none() {
                 description = Some(content.to_owned());
             } else if let Some(key) = lower.strip_prefix("twitter:") {
-                twitter.insert(key.to_owned(), content.to_owned());
+                twitter
+                    .entry(key.to_owned())
+                    .or_insert_with(|| content.to_owned());
             }
         }
         if let Some(prop) = meta.value().attr("property") {
             let lower = prop.to_ascii_lowercase();
             if let Some(key) = lower.strip_prefix("og:") {
-                og.insert(key.to_owned(), content.to_owned());
+                if key == "image" {
+                    og_images.push(content.to_owned());
+                }
+                og.entry(key.to_owned())
+                    .or_insert_with(|| content.to_owned());
             }
         }
     }
@@ -184,6 +265,7 @@ pub fn extract_metadata(html: String) -> Result<PageMetadata> {
         lang,
         favicon,
         og,
+        og_images,
         twitter,
     })
 }

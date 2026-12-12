@@ -52,3 +52,28 @@ test('rewriteHtml removes elements and updates attributes safely', () => {
 test('rewriteHtml rejects invalid CSS selector without panicking', () => {
   assert.throws(() => rewriteHtml('<div></div>', [{ selector: 'div[[[' }]), /Invalid CSS selector/);
 });
+
+test('extractText skips script/style/noscript/template and separates block elements', () => {
+  const html = `<html><head><style>.a{color:red}</style><script>var x = 1;</script></head><body>
+    <h1>Title</h1><p>First</p><div>Second</div><ul><li>One</li><li>Two</li></ul>
+    <table><tr><td>A</td><td>B</td></tr></table>
+    <noscript>no js</noscript><template><b>tmpl</b></template>x<br>y</body></html>`;
+  assert.equal(extractText(html, undefined, true), 'Title First Second One Two A B x y');
+  const raw = extractText(html);
+  assert.doesNotMatch(raw, /var x|color:red|no js|tmpl/);
+  assert.match(raw, /Title\nFirst\nSecond\nOne\nTwo/);
+  assert.equal(extractText('<p>a</p><p>b</p>', 'p', true), 'a b');
+});
+
+test('extractMetadata collects repeated og:image, keeps first og value, matches rel case-insensitively', () => {
+  const m = extractMetadata(`<html><head>
+    <meta property="og:image" content="https://x/1.png"><meta property="og:image" content="https://x/2.png">
+    <meta property="og:title" content="First"><meta property="og:title" content="Second">
+    <link rel="Canonical" href="https://x/page"><link rel="Shortcut ICON" href="/f.ico">
+  </head></html>`);
+  assert.deepEqual(m.ogImages, ['https://x/1.png', 'https://x/2.png']);
+  assert.equal(m.og.image, 'https://x/1.png');
+  assert.equal(m.og.title, 'First');
+  assert.equal(m.canonical, 'https://x/page');
+  assert.equal(m.favicon, '/f.ico');
+});

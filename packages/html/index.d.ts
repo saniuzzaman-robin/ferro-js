@@ -15,7 +15,10 @@ export interface PageMetadata {
   canonical?: string
   lang?: string
   favicon?: string
+  /** `og:*` tags by name (first occurrence wins). */
   og: Record<string, string>
+  /** Every `og:image` value in document order (pages may declare several). */
+  ogImages: Array<string>
   twitter: Record<string, string>
 }
 export interface RewriteRule {
