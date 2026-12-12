@@ -69,3 +69,92 @@ test('parseIcs leaves malformed non-ASCII timestamps unchanged instead of crashi
   assert.equal(event.starts, '202é122T100000Z');
   assert.equal(event.ends, '20261225Té00000Z');
 });
+
+test('generateIcs rejects CR/LF/control characters in raw fields', () => {
+  const base = { summary: 'x', starts: '2026-12-25T10:00:00Z' };
+  const bad = 'a\r\nATTENDEE:mailto:evil@example.com';
+  for (const ev of [{ uid: bad }, { url: bad }, { rrule: bad }, { status: bad }]) {
+    assert.throws(() => generateIcs({ events: [{ ...base, ...ev }] }), /control characters/);
+  }
+  assert.throws(() => generateIcs({ prodId: bad, events: [] }), /control characters/);
+  assert.throws(() => generateIcs({ method: bad, events: [] }), /control characters/);
+});
+
+test('generateIcs defaults to a random UID and a current DTSTAMP', () => {
+  const ics = generateIcs({ events: [{ summary: 'x', starts: '2026-12-25T10:00:00Z' }] });
+  const [uid] = ics.match(/UID:(.+)\r\n/).slice(1);
+  assert.match(uid, /^[0-9a-f-]{36}@ferro-js$/);
+  const stamp = ics.match(/DTSTAMP:(\d{8}T\d{6}Z)/)[1];
+  assert.notEqual(stamp, '20261225T100000Z');
+  const ics2 = generateIcs({ events: [{ summary: 'x', starts: '2026-12-25T10:00:00Z' }] });
+  assert.notEqual(ics2.match(/UID:(.+)\r\n/)[1], uid);
+});
+
+test('all-day, TZID, attendees, organizer and alarms round-trip', () => {
+  const ics = generateIcs({
+    events: [
+      { uid: 'a', summary: 'Holiday', starts: '2026-12-25', ends: '2026-12-26', allDay: true },
+      {
+        uid: 'b',
+        summary: 'Meet',
+        starts: '2026-12-25T16:00:00',
+        ends: '2026-12-25T17:00:00',
+        tzid: 'Asia/Dhaka',
+        organizer: { email: 'boss@example.com', name: 'Boss, The' },
+        attendees: [{ email: 'a@example.com', name: 'A', role: 'req-participant', partstat: 'accepted', rsvp: true }],
+        alarms: [{ minutesBefore: 15 }, { minutesBefore: 5, action: 'audio' }],
+      },
+    ],
+  });
+  assert.ok(ics.includes('DTSTART;VALUE=DATE:20261225\r\n'));
+  assert.ok(ics.includes('DTSTART;TZID=Asia/Dhaka:20261225T160000\r\n'));
+  const [day, meet] = parseIcs(ics);
+  assert.equal(day.allDay, true);
+  assert.equal(day.starts, '2026-12-25');
+  assert.equal(meet.allDay, false);
+  assert.equal(meet.starts, '2026-12-25T16:00:00');
+  assert.equal(meet.startsTzid, 'Asia/Dhaka');
+  assert.equal(meet.endsTzid, 'Asia/Dhaka');
+  assert.deepEqual(meet.organizer, { email: 'boss@example.com', name: 'Boss, The' });
+  assert.deepEqual(meet.attendees, [
+    { email: 'a@example.com', name: 'A', role: 'REQ-PARTICIPANT', partstat: 'ACCEPTED', rsvp: true },
+  ]);
+  assert.deepEqual(
+    meet.alarms.map((a) => [a.action, a.trigger, a.description]),
+    [['DISPLAY', '-PT15M', 'Meet'], ['AUDIO', '-PT5M', undefined]],
+  );
+});
+
+test('generateIcs validates allDay / tzid inputs', () => {
+  const ev = { summary: 'x' };
+  assert.throws(() => generateIcs({ events: [{ ...ev, starts: '2026-12-25T10:00:00Z', allDay: true }] }), /YYYY-MM-DD/);
+  assert.throws(() => generateIcs({ events: [{ ...ev, starts: '2026-12-25T10:00:00Z', tzid: 'Asia/Dhaka' }] }), /local time/);
+  assert.throws(() => generateIcs({ events: [{ ...ev, starts: '2026-12-25', allDay: true, tzid: 'Asia/Dhaka' }] }), /cannot be combined/);
+  assert.throws(() => generateIcs({ events: [{ ...ev, starts: '2026-12-25T10:00:00', tzid: 'A\r\nB' }] }), /Invalid tzid/);
+  assert.throws(() => generateIcs({ events: [{ ...ev, starts: '2026-12-25T10:00:00Z', attendees: [{ email: 'a@b.c', name: 'x"y' }] }] }), /double quotes/);
+});
+
+test('parseIcs keeps VEVENT properties when a VALARM follows and handles quoted params', () => {
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'BEGIN:VEVENT',
+    'UID:u1',
+    'SUMMARY:Real',
+    'DESCRIPTION:Real description',
+    'ATTENDEE;CN="Doe; John: Jr.";RSVP=TRUE:mailto:john@example.com',
+    'BEGIN:VALARM',
+    'ACTION:DISPLAY',
+    'DESCRIPTION:Reminder text',
+    'TRIGGER:-PT10M',
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n');
+  const [ev] = parseIcs(ics);
+  assert.equal(ev.description, 'Real description');
+  assert.equal(ev.attendees[0].name, 'Doe; John: Jr.');
+  assert.equal(ev.attendees[0].email, 'john@example.com');
+  assert.equal(ev.attendees[0].rsvp, true);
+  assert.deepEqual(ev.alarms, [{ action: 'DISPLAY', trigger: '-PT10M', description: 'Reminder text' }]);
+});

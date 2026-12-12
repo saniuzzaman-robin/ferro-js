@@ -10,6 +10,7 @@ crate-type = ["cdylib"]
 [dependencies]
 napi.workspace = true
 napi-derive.workspace = true
+uuid = { version = "1", features = ["v4"] }
 
 [build-dependencies]
 napi-build.workspace = true
