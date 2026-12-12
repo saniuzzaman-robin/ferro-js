@@ -22,15 +22,15 @@ members = [
   "packages/mongo",
   "packages/queue",
   "packages/ws",
+  "crates/ferro-core",
 ]
 
 [workspace.package]
 edition = "2021"
 license = "MIT"
-version = "0.1.0"
 
 [workspace.dependencies]
-napi = { version = "2", default-features = false, features = ["napi8", "serde-json"] }
+napi = { version = "2", default-features = false, features = ["napi8"] }
 napi-derive = "2"
 napi-build = "2"
 serde = { version = "1", features = ["derive"] }
