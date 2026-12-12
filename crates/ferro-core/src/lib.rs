@@ -8,7 +8,7 @@
 use napi::bindgen_prelude::{FromNapiValue, ToNapiValue, TypeName, ValidateNapiValue};
 use napi::{
     sys, Env, Error, JsBigInt, JsBuffer, JsDate, JsObject, JsString, JsUnknown, KeyCollectionMode,
-    KeyConversion, KeyFilter, NapiRaw, NapiValue, Result, ValueType,
+    KeyConversion, KeyFilter, NapiRaw, NapiValue, Result, Task, ValueType,
 };
 use serde_json::{Map, Number, Value};
 
@@ -88,6 +88,85 @@ impl TypeName for Json {
 
 // `value_type() == Unknown` makes the default `validate` accept any JS value.
 impl ValidateNapiValue for Json {}
+
+/// Like [`Json`], but read with `extended_json: true`: `Date` becomes `{"$date": {"$numberLong": ms}}`,
+/// `BigInt` `{"$numberLong": ..}` and `Buffer` `{"$binary": ..}`, so consumers can tell them
+/// apart from strings and plain numbers. Output (`ToNapiValue`) is the plain value.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExtendedJson(pub Value);
+
+impl FromNapiValue for ExtendedJson {
+    unsafe fn from_napi_value(env: sys::napi_env, napi_val: sys::napi_value) -> Result<Self> {
+        let env = Env::from_raw(env);
+        let value = JsUnknown::from_raw_unchecked(env.raw(), napi_val);
+        let opts = JsonOptions {
+            extended_json: true,
+            ..JsonOptions::default()
+        };
+        js_to_json(&env, value, &opts).map(ExtendedJson)
+    }
+}
+
+impl ToNapiValue for ExtendedJson {
+    unsafe fn to_napi_value(env: sys::napi_env, val: Self) -> Result<sys::napi_value> {
+        Value::to_napi_value(env, val.0)
+    }
+}
+
+impl TypeName for ExtendedJson {
+    fn type_name() -> &'static str {
+        "any"
+    }
+
+    fn value_type() -> ValueType {
+        ValueType::Unknown
+    }
+}
+
+impl ValidateNapiValue for ExtendedJson {}
+
+type BlockingFn<T> = Box<dyn FnOnce() -> Result<T> + Send>;
+
+/// Runs a closure on libuv's thread pool and resolves a JS promise with its result.
+///
+/// Used for the `*Async` twins of CPU-heavy exports: the argument conversion happens on the JS
+/// thread when the function is called, `f` runs off-thread, and the result is converted back on
+/// the JS thread. A panic inside `f` becomes a rejection instead of aborting the process.
+pub struct BlockingTask<T> {
+    f: Option<BlockingFn<T>>,
+}
+
+impl<T> BlockingTask<T> {
+    pub fn new(f: impl FnOnce() -> Result<T> + Send + 'static) -> Self {
+        Self {
+            f: Some(Box::new(f)),
+        }
+    }
+}
+
+impl<T: Send + ToNapiValue + TypeName + 'static> Task for BlockingTask<T> {
+    type Output = T;
+    type JsValue = T;
+
+    fn compute(&mut self) -> Result<T> {
+        let f = self
+            .f
+            .take()
+            .ok_or_else(|| Error::from_reason("Task already ran"))?;
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|payload| {
+            let msg = payload
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_owned())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unknown panic".to_owned());
+            Err(Error::from_reason(format!("Native panic: {msg}")))
+        })
+    }
+
+    fn resolve(&mut self, _env: Env, output: T) -> Result<T> {
+        Ok(output)
+    }
+}
 
 enum Segment {
     Key(String),
