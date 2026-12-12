@@ -310,6 +310,7 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { PgPool } = nativeBinding
+const { PgPool, PgTransaction } = nativeBinding
 
 module.exports.PgPool = PgPool
+module.exports.PgTransaction = PgTransaction

@@ -6,39 +6,95 @@
 export interface PgPoolOptions {
   /** Maximum number of pooled PostgreSQL connections (default: 16). */
   maxSize?: number
-  /** Enable rustls TLS (auto-detected if URL contains `sslmode=require|verify-ca|verify-full`). */
+  /**
+   * Use TLS (rustls) and refuse to connect without it. Also enabled by `sslmode=require`,
+   * `verify-ca` or `verify-full` in the URL; the certificate chain and host name are always verified.
+   */
   tls?: boolean
+  /** PEM-encoded CA certificate(s) to trust in addition to the bundled Mozilla roots. */
+  ca?: string
+  /** Also trust the operating system's certificate store (default: false). */
+  useSystemCerts?: boolean
+  /** Give up opening a new connection after this many ms (default: 10000; 0 disables). */
+  connectTimeoutMs?: number
+  /** Give up waiting for a free pooled connection after this many ms (default: 30000; 0 disables). */
+  poolTimeoutMs?: number
+  /** Give up health-checking a recycled connection after this many ms (default: 5000; 0 disables). */
+  recycleTimeoutMs?: number
+  /** Server-side `statement_timeout` for every connection, in ms (default: server setting). */
+  statementTimeoutMs?: number
+  /**
+   * Prepared statements cached per connection; the cache is cleared when it grows past this
+   * (default: 512).
+   */
+  statementCacheSize?: number
+  /**
+   * How `int8` / `bigint` columns are returned: `"number"` (default; throws for values outside
+   * +-(2^53 - 1)), `"string"` or `"bigint"`.
+   */
+  bigintMode?: 'number' | 'string' | 'bigint'
 }
 export interface PgQueryResult {
-  rows: Array<any>
+  rows: Array<Record<string, any>>
+  /** Rows returned, or rows affected for `INSERT` / `UPDATE` / `DELETE` without `RETURNING`. */
   rowCount: number
 }
 export interface PgBatchQuery {
   sql: string
-  params?: Array<any>
+  params?: any[]
 }
 export interface PgBatchOptions {
-  /** Max concurrent queries across pooled connections (default: 16). */
+  /** Max concurrent queries across pooled connections (default: 16, maximum: 256). */
   concurrency?: number
 }
 /**
  * Multi-threaded pooled PostgreSQL client backed by `tokio-postgres` + `deadpool-postgres`
  * with rustls TLS, automatic prepared-statement caching, exact binary-type parameter coercion,
  * atomic transactions, and parallel batch execution.
+ *
+ * Failed calls reject with an `Error` whose `.code` is the SQLSTATE (e.g. `"23505"`) for database
+ * errors, or a `PG_*` code (`PG_POOL_TIMEOUT`, `PG_CLIENT`, `PG_PARAM`, `PG_DECODE`, ...), plus
+ * `detail` / `constraint` / `table` / ... when the server provides them.
  */
 export declare class PgPool {
   /** Create a PostgreSQL connection pool from a `postgres://` URL. */
   static connect(url: string, options?: PgPoolOptions | undefined | null): PgPool
   ping(): Promise<boolean>
-  query(sql: string, params?: Array<any> | undefined | null): Promise<PgQueryResult>
-  execute(sql: string, params?: Array<any> | undefined | null): Promise<number>
+  query(sql: string, params?: any[] | undefined | null): Promise<PgQueryResult>
+  /** Run a statement and return the number of affected rows. */
+  execute(sql: string, params?: any[] | undefined | null): Promise<number>
   /**
    * Execute a list of SQL statements atomically inside a single database transaction
-   * (`BEGIN` ... `COMMIT`, with automatic `ROLLBACK` on any error).
+   * (`BEGIN` ... `COMMIT`, with automatic `ROLLBACK` on any error). The error names the
+   * failing statement (`queryIndex`).
    */
   transaction(queries: Array<PgBatchQuery>): Promise<Array<PgQueryResult>>
-  /** Execute multiple read/independent queries concurrently across pooled connections on Tokio. */
+  /**
+   * Execute multiple read/independent queries concurrently across pooled connections on Tokio.
+   * The error names the first failing query (`queryIndex`).
+   */
   queryBatch(queries: Array<PgBatchQuery>, options?: PgBatchOptions | undefined | null): Promise<Array<PgQueryResult>>
+  /**
+   * Run SQL through the simple query protocol: no parameters, multiple `;`-separated statements
+   * allowed, and every value comes back as a string (or `null`). Returns one result per statement.
+   */
+  simpleQuery(sql: string): Promise<Array<PgQueryResult>>
+  /** Run one or more `;`-separated statements (migrations, DDL) without parameters or results. */
+  batchExecute(sql: string): Promise<void>
+  /**
+   * Start an interactive transaction on a dedicated connection. Call `commit()` or `rollback()`
+   * when done; a transaction that is garbage-collected unfinished discards its connection (the
+   * server rolls it back) instead of returning it to the pool.
+   */
+  begin(): Promise<PgTransaction>
   /** Close the connection pool and release idle connections. */
   close(): void
+}
+/** An open transaction pinned to one pooled connection (see `PgPool.begin()`). */
+export declare class PgTransaction {
+  query(sql: string, params?: any[] | undefined | null): Promise<PgQueryResult>
+  /** Run a statement inside the transaction and return the number of affected rows. */
+  execute(sql: string, params?: any[] | undefined | null): Promise<number>
+  commit(): Promise<void>
+  rollback(): Promise<void>
 }
