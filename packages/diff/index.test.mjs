@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { diffChars, diffLines, diffStats, diffWords, unifiedDiff } from './index.js';
+import { diffChars, diffCharsAsync, diffLines, diffLinesAsync, diffStats, diffStatsAsync, diffWords, diffWordsAsync, unifiedDiff, unifiedDiffAsync } from './index.js';
 
 test('diffLines, diffWords, diffChars, diffStats, and unifiedDiff compute accurate changes', () => {
   const lines = diffLines('a\nb\nc\n', 'a\nx\nc\n', { algorithm: 'patience' });
@@ -38,4 +38,15 @@ test('timeoutMs still yields a valid diff that reconstructs the new text', () =>
   const chunks = diffLines(a, b, { timeoutMs: 1 });
   const rebuilt = chunks.filter((c) => c.tag !== 'delete').map((c) => c.value).join('');
   assert.equal(rebuilt, b);
+});
+
+test('diff*Async functions match the sync versions and reject on errors', async () => {
+  const a = 'one\ntwo\nthree\n';
+  const b = 'one\n2\nthree\nfour\n';
+  assert.deepEqual(await diffLinesAsync(a, b), diffLines(a, b));
+  assert.deepEqual(await diffWordsAsync(a, b), diffWords(a, b));
+  assert.deepEqual(await diffCharsAsync(a, b), diffChars(a, b));
+  assert.deepEqual(await diffStatsAsync(a, b), diffStats(a, b));
+  assert.equal(await unifiedDiffAsync(a, b), unifiedDiff(a, b));
+  await assert.rejects(diffLinesAsync(a, b, { algorithm: 'nope' }), /algorithm/i);
 });

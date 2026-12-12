@@ -55,3 +55,13 @@ export declare function diffChars(oldText: string, newText: string, options?: Di
 export declare function diffStats(oldText: string, newText: string, options?: DiffOptions | undefined | null): DiffStats
 /** Generate a standard unified diff string (like `diff -u`). */
 export declare function unifiedDiff(oldText: string, newText: string, options?: UnifiedDiffOptions | undefined | null): string
+/** Async twin of `diffLines`: diffs on the libuv thread pool. */
+export declare function diffLinesAsync(oldText: string, newText: string, options?: DiffOptions | undefined | null): Promise<Array<DiffChunk>>
+/** Async twin of `diffWords`: diffs on the libuv thread pool. */
+export declare function diffWordsAsync(oldText: string, newText: string, options?: DiffOptions | undefined | null): Promise<Array<DiffChunk>>
+/** Async twin of `diffChars`: diffs on the libuv thread pool. */
+export declare function diffCharsAsync(oldText: string, newText: string, options?: DiffOptions | undefined | null): Promise<Array<DiffChunk>>
+/** Async twin of `diffStats`: diffs on the libuv thread pool. */
+export declare function diffStatsAsync(oldText: string, newText: string, options?: DiffOptions | undefined | null): Promise<DiffStats>
+/** Async twin of `unifiedDiff`: diffs on the libuv thread pool. */
+export declare function unifiedDiffAsync(oldText: string, newText: string, options?: UnifiedDiffOptions | undefined | null): Promise<string>

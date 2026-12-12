@@ -310,10 +310,15 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { diffLines, diffWords, diffChars, diffStats, unifiedDiff } = nativeBinding
+const { diffLines, diffWords, diffChars, diffStats, unifiedDiff, diffLinesAsync, diffWordsAsync, diffCharsAsync, diffStatsAsync, unifiedDiffAsync } = nativeBinding
 
 module.exports.diffLines = diffLines
 module.exports.diffWords = diffWords
 module.exports.diffChars = diffChars
 module.exports.diffStats = diffStats
 module.exports.unifiedDiff = unifiedDiff
+module.exports.diffLinesAsync = diffLinesAsync
+module.exports.diffWordsAsync = diffWordsAsync
+module.exports.diffCharsAsync = diffCharsAsync
+module.exports.diffStatsAsync = diffStatsAsync
+module.exports.unifiedDiffAsync = unifiedDiffAsync

@@ -10,6 +10,7 @@ crate-type = ["cdylib"]
 [dependencies]
 napi.workspace = true
 napi-derive.workspace = true
+ferro-core.workspace = true
 similar = { version = "3.3", features = ["text"] }
 
 [build-dependencies]

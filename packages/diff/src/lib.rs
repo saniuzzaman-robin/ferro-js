@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use ferro_core::BlockingTask;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use similar::{Algorithm, ChangeTag, TextDiff, TextDiffConfig};
@@ -276,4 +277,64 @@ pub fn unified_diff(
         .context_radius(radius)
         .header(old_header, new_header)
         .to_string())
+}
+
+/// Async twin of `diffLines`: diffs on the libuv thread pool.
+#[napi(ts_return_type = "Promise<Array<DiffChunk>>")]
+pub fn diff_lines_async(
+    old_text: String,
+    new_text: String,
+    options: Option<DiffOptions>,
+) -> AsyncTask<BlockingTask<Vec<DiffChunk>>> {
+    AsyncTask::new(BlockingTask::new(move || {
+        diff_lines(old_text, new_text, options)
+    }))
+}
+
+/// Async twin of `diffWords`: diffs on the libuv thread pool.
+#[napi(ts_return_type = "Promise<Array<DiffChunk>>")]
+pub fn diff_words_async(
+    old_text: String,
+    new_text: String,
+    options: Option<DiffOptions>,
+) -> AsyncTask<BlockingTask<Vec<DiffChunk>>> {
+    AsyncTask::new(BlockingTask::new(move || {
+        diff_words(old_text, new_text, options)
+    }))
+}
+
+/// Async twin of `diffChars`: diffs on the libuv thread pool.
+#[napi(ts_return_type = "Promise<Array<DiffChunk>>")]
+pub fn diff_chars_async(
+    old_text: String,
+    new_text: String,
+    options: Option<DiffOptions>,
+) -> AsyncTask<BlockingTask<Vec<DiffChunk>>> {
+    AsyncTask::new(BlockingTask::new(move || {
+        diff_chars(old_text, new_text, options)
+    }))
+}
+
+/// Async twin of `diffStats`: diffs on the libuv thread pool.
+#[napi(ts_return_type = "Promise<DiffStats>")]
+pub fn diff_stats_async(
+    old_text: String,
+    new_text: String,
+    options: Option<DiffOptions>,
+) -> AsyncTask<BlockingTask<DiffStats>> {
+    AsyncTask::new(BlockingTask::new(move || {
+        diff_stats(old_text, new_text, options)
+    }))
+}
+
+/// Async twin of `unifiedDiff`: diffs on the libuv thread pool.
+#[napi(ts_return_type = "Promise<string>")]
+pub fn unified_diff_async(
+    old_text: String,
+    new_text: String,
+    options: Option<UnifiedDiffOptions>,
+) -> AsyncTask<BlockingTask<String>> {
+    AsyncTask::new(BlockingTask::new(move || {
+        unified_diff(old_text, new_text, options)
+    }))
 }
