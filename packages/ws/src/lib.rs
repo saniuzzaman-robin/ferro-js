@@ -544,7 +544,7 @@ impl Drop for WsServer {
 #[napi]
 impl WsServer {
     /// Bind and start the WebSocket server. Throws immediately if the port cannot be bound.
-    #[napi(factory)]
+    #[napi(factory, catch_unwind)]
     pub fn start(
         env: Env,
         options: WsServerOptions,
@@ -961,75 +961,75 @@ impl WsServer {
         self.address.clone()
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn connection_count(&self) -> u32 {
         self.hub.connection_count() as u32
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn room_count(&self) -> u32 {
         self.hub.room_count() as u32
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn join(&self, socket_id: String, room: String) -> bool {
         self.hub.join(&socket_id, room)
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn leave(&self, socket_id: String, room: String) -> bool {
         self.hub.leave(&socket_id, &room)
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn get_rooms(&self, socket_id: String) -> Vec<String> {
         self.hub.get_rooms(&socket_id)
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn get_room_members(&self, room: String) -> Vec<String> {
         self.hub.get_room_members(&room)
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn set_meta(&self, socket_id: String, key: String, value: serde_json::Value) -> bool {
         self.hub.set_meta(&socket_id, key, value)
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn get_meta(&self, socket_id: String, key: String) -> Option<serde_json::Value> {
         self.hub.get_meta(&socket_id, &key)
     }
 
     /// Return all locally connected sockets currently in `room` along with their rooms & metadata.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn get_room_clients(&self, room: String) -> Vec<WsClientSnapshot> {
         self.hub.get_room_clients(&room)
     }
 
     /// Send a JSON `{ event, data }` message to a single socket.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn send(&self, socket_id: String, event: String, data: serde_json::Value) -> Result<bool> {
         let encoded = encode_event_envelope(&event, &data)?;
         Ok(self.hub.send_cmd(&socket_id, OutboundCmd::Text(encoded)))
     }
 
     /// Send a raw UTF-8 text frame to a single socket.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn send_text(&self, socket_id: String, text: String) -> bool {
         self.hub
             .send_cmd(&socket_id, OutboundCmd::Text(Utf8Bytes::from(text)))
     }
 
     /// Send a raw binary frame to a single socket.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn send_binary(&self, socket_id: String, data: Buffer) -> bool {
         self.hub
             .send_cmd(&socket_id, OutboundCmd::Binary(Bytes::from(data.to_vec())))
     }
 
     /// Emit a JSON `{ event, data }` message to all sockets in `room` (and across Redis replicas if enabled).
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn emit_to_room(
         &self,
         room: String,
@@ -1048,7 +1048,7 @@ impl WsServer {
     }
 
     /// Send a raw UTF-8 text frame to all sockets in `room` (and across Redis replicas if enabled).
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn send_text_to_room(&self, room: String, text: String) -> u32 {
         let utf8 = Utf8Bytes::from(text.clone());
         let count = self.hub.send_to_room(&room, OutboundCmd::Text(utf8));
@@ -1057,7 +1057,7 @@ impl WsServer {
     }
 
     /// Broadcast a JSON `{ event, data }` message to all connected sockets (optionally excluding one socket).
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn broadcast(
         &self,
         event: String,
@@ -1076,7 +1076,7 @@ impl WsServer {
     }
 
     /// Broadcast a raw UTF-8 text frame to all connected sockets.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn broadcast_text(&self, text: String, except_socket_id: Option<String>) -> u32 {
         let utf8 = Utf8Bytes::from(text.clone());
         let count = self
@@ -1087,7 +1087,7 @@ impl WsServer {
     }
 
     /// Gracefully disconnect a single socket with an optional RFC 6455 close code & reason.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn disconnect(&self, socket_id: String, code: Option<u32>, reason: Option<String>) -> bool {
         let close = code.map(|c| (c.min(u16::MAX as u32) as u16, reason.unwrap_or_default()));
         self.hub.send_cmd(&socket_id, OutboundCmd::Close(close))
@@ -1095,7 +1095,7 @@ impl WsServer {
 
     /// Gracefully disconnect all sockets in `room` (optionally excluding `exceptRoom`),
     /// propagating across all Redis Pub/Sub replicas when enabled.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn disconnect_room(
         &self,
         room: String,
@@ -1118,7 +1118,7 @@ impl WsServer {
     }
 
     /// Gracefully close all active connections, stop accepting new ones, and shut down Redis Pub/Sub.
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn close(&self) -> Result<()> {
         let _ = self.shutdown_tx.send(true);
         let handles = {

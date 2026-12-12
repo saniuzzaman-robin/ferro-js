@@ -49,7 +49,7 @@ pub struct MongoClient {
 #[napi]
 impl MongoClient {
     /// Connect to a MongoDB cluster using a `mongodb://` or `mongodb+srv://` URI.
-    #[napi(factory)]
+    #[napi(factory, catch_unwind)]
     pub async fn connect(uri: String, options: Option<MongoConnectOptions>) -> Result<Self> {
         let mut client_options = ClientOptions::parse(&uri)
             .await
@@ -70,7 +70,7 @@ impl MongoClient {
         Ok(Self { client })
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn ping(&self, db_name: Option<String>) -> Result<bool> {
         let db = self.client.database(db_name.as_deref().unwrap_or("admin"));
         db.run_command(doc! { "ping": 1 })
@@ -79,7 +79,7 @@ impl MongoClient {
         Ok(true)
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn find(
         &self,
         db_name: String,
@@ -125,7 +125,7 @@ impl MongoClient {
         docs.into_iter().map(doc_to_json).collect()
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn find_one(
         &self,
         db_name: String,
@@ -149,7 +149,7 @@ impl MongoClient {
         }
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn insert_one(
         &self,
         db_name: String,
@@ -169,7 +169,7 @@ impl MongoClient {
             .map_err(|e| Error::from_reason(format!("Failed to serialize insertedId: {e}")))
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn insert_many(
         &self,
         db_name: String,
@@ -194,7 +194,7 @@ impl MongoClient {
         Ok(res.inserted_ids.len() as u32)
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn update_one(
         &self,
         db_name: String,
@@ -218,7 +218,7 @@ impl MongoClient {
         })
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn update_many(
         &self,
         db_name: String,
@@ -242,7 +242,7 @@ impl MongoClient {
         })
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn delete_one(
         &self,
         db_name: String,
@@ -261,7 +261,7 @@ impl MongoClient {
         Ok(res.deleted_count as i64)
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn delete_many(
         &self,
         db_name: String,
@@ -280,7 +280,7 @@ impl MongoClient {
         Ok(res.deleted_count as i64)
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn count_documents(
         &self,
         db_name: String,
@@ -299,7 +299,7 @@ impl MongoClient {
         Ok(count as i64)
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn aggregate(
         &self,
         db_name: String,

@@ -50,7 +50,7 @@ fn parse_hex_color(hex: &str, name: &str) -> Result<Color> {
 }
 
 /// Generate a QR code as an SVG string.
-#[napi]
+#[napi(catch_unwind)]
 pub fn generate_qr_svg(content: String, options: Option<QrOptions>) -> Result<String> {
     let ecl = parse_ecl(options.as_ref().and_then(|o| o.ecl.as_deref()))?;
     let margin = options.as_ref().and_then(|o| o.margin).unwrap_or(4) as usize;
@@ -73,7 +73,7 @@ pub fn generate_qr_svg(content: String, options: Option<QrOptions>) -> Result<St
 }
 
 /// Generate a QR code as a PNG buffer.
-#[napi]
+#[napi(catch_unwind)]
 pub fn generate_qr_png(content: String, options: Option<QrOptions>) -> Result<Buffer> {
     let ecl = parse_ecl(options.as_ref().and_then(|o| o.ecl.as_deref()))?;
     let size = options.as_ref().and_then(|o| o.size).unwrap_or(256);
@@ -105,7 +105,7 @@ pub fn generate_qr_png(content: String, options: Option<QrOptions>) -> Result<Bu
 
 /// Decode all QR codes found inside a PNG, JPEG, or WebP image buffer,
 /// with strict dimension & memory limits to guard against decompression bombs.
-#[napi]
+#[napi(catch_unwind)]
 pub fn decode_qr(buffer: Buffer) -> Result<Vec<String>> {
     let mut reader = ImageReader::new(Cursor::new(buffer.as_ref()))
         .with_guessed_format()

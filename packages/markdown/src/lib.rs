@@ -33,7 +33,7 @@ fn sanitize_gfm_html(html: &str, gfm: bool) -> String {
 
 /// Render Markdown to HTML using `comrak`, optionally sanitized in the same native pass via `ammonia`
 /// while safely preserving GFM tasklist checkboxes and fenced code-block language classes.
-#[napi]
+#[napi(catch_unwind)]
 pub fn render_markdown(input: String, options: Option<MarkdownOptions>) -> String {
     let gfm = options.as_ref().and_then(|o| o.gfm).unwrap_or(true);
     let sanitize = options.as_ref().and_then(|o| o.sanitize).unwrap_or(true);

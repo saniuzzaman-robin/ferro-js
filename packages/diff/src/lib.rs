@@ -66,7 +66,7 @@ fn collect_chunks<'a>(diff: TextDiff<'a, 'a, str>) -> Vec<DiffChunk> {
 }
 
 /// Compute a line-by-line diff between two strings.
-#[napi]
+#[napi(catch_unwind)]
 pub fn diff_lines(
     old_text: String,
     new_text: String,
@@ -80,7 +80,7 @@ pub fn diff_lines(
 }
 
 /// Compute a word-by-word diff between two strings.
-#[napi]
+#[napi(catch_unwind)]
 pub fn diff_words(
     old_text: String,
     new_text: String,
@@ -94,7 +94,7 @@ pub fn diff_words(
 }
 
 /// Compute a character-by-character diff between two strings.
-#[napi]
+#[napi(catch_unwind)]
 pub fn diff_chars(
     old_text: String,
     new_text: String,
@@ -108,7 +108,7 @@ pub fn diff_chars(
 }
 
 /// Compute line-level diff statistics (insertions, deletions, unchanged lines, and similarity 0..1).
-#[napi]
+#[napi(catch_unwind)]
 pub fn diff_stats(
     old_text: String,
     new_text: String,
@@ -139,7 +139,7 @@ pub fn diff_stats(
 }
 
 /// Generate a standard unified diff string (like `diff -u`).
-#[napi]
+#[napi(catch_unwind)]
 pub fn unified_diff(
     old_text: String,
     new_text: String,

@@ -22,7 +22,7 @@ pub struct CompiledSchema {
 
 #[napi]
 impl CompiledSchema {
-    #[napi(constructor)]
+    #[napi(constructor, catch_unwind)]
     pub fn new(schema: serde_json::Value) -> Result<Self> {
         let validator = jsonschema::validator_for(&schema)
             .map_err(|e| Error::from_reason(format!("Invalid JSON Schema: {e}")))?;
@@ -30,7 +30,7 @@ impl CompiledSchema {
     }
 
     /// Fast boolean check on a raw JSON string (short-circuits on first error, zero error formatting).
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn is_valid_json_str(&self, json_str: String) -> Result<bool> {
         let instance: serde_json::Value = serde_json::from_str(&json_str)
             .map_err(|e| Error::from_reason(format!("Invalid JSON: {e}")))?;
@@ -38,13 +38,13 @@ impl CompiledSchema {
     }
 
     /// Fast boolean check on an already-parsed JS value (short-circuits on first error).
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn is_valid(&self, value: serde_json::Value) -> bool {
         self.validator.is_valid(&value)
     }
 
     /// Validate a raw JSON string in Rust without first allocating a JS object tree in V8.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn validate_json_str(&self, json_str: String) -> Result<ValidationResult> {
         let instance: serde_json::Value = serde_json::from_str(&json_str)
             .map_err(|e| Error::from_reason(format!("Invalid JSON: {e}")))?;
@@ -52,7 +52,7 @@ impl CompiledSchema {
     }
 
     /// Validate an already-parsed JS value against the compiled schema.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn validate(&self, value: serde_json::Value) -> ValidationResult {
         self.validate_value(&value)
     }

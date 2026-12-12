@@ -75,7 +75,7 @@ pub struct RedisClient {
 #[napi]
 impl RedisClient {
     /// Create a pooled Redis client from a `redis://` or `rediss://` URL.
-    #[napi(factory)]
+    #[napi(factory, catch_unwind)]
     pub fn connect(url: String, options: Option<RedisPoolOptions>) -> Result<Self> {
         let mut cfg = Config::from_url(url);
         if let Some(max_size) = options.and_then(|o| o.max_size) {
@@ -92,7 +92,7 @@ impl RedisClient {
         Ok(Self { pool })
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn ping(&self) -> Result<String> {
         let mut conn = self
             .pool
@@ -105,7 +105,7 @@ impl RedisClient {
             .map_err(|e| Error::from_reason(format!("Redis PING failed: {e}")))
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn get(&self, key: String) -> Result<Option<String>> {
         let mut conn = self
             .pool
@@ -117,7 +117,7 @@ impl RedisClient {
             .map_err(|e| Error::from_reason(format!("Redis GET failed: {e}")))
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn set(&self, key: String, value: String, ttl_seconds: Option<u32>) -> Result<()> {
         let mut conn = self
             .pool
@@ -141,7 +141,7 @@ impl RedisClient {
         Ok(())
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn del(&self, keys: Vec<String>) -> Result<i64> {
         if keys.is_empty() {
             return Ok(0);
@@ -156,7 +156,7 @@ impl RedisClient {
             .map_err(|e| Error::from_reason(format!("Redis DEL failed: {e}")))
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn exists(&self, key: String) -> Result<bool> {
         let mut conn = self
             .pool
@@ -168,7 +168,7 @@ impl RedisClient {
             .map_err(|e| Error::from_reason(format!("Redis EXISTS failed: {e}")))
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn expire(&self, key: String, seconds: i64) -> Result<bool> {
         let mut conn = self
             .pool
@@ -180,7 +180,7 @@ impl RedisClient {
             .map_err(|e| Error::from_reason(format!("Redis EXPIRE failed: {e}")))
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn ttl(&self, key: String) -> Result<i64> {
         let mut conn = self
             .pool
@@ -192,7 +192,7 @@ impl RedisClient {
             .map_err(|e| Error::from_reason(format!("Redis TTL failed: {e}")))
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn mget(&self, keys: Vec<String>) -> Result<Vec<Option<String>>> {
         if keys.is_empty() {
             return Ok(Vec::new());
@@ -207,7 +207,7 @@ impl RedisClient {
             .map_err(|e| Error::from_reason(format!("Redis MGET failed: {e}")))
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn incr_by(&self, key: String, delta: i64) -> Result<i64> {
         let mut conn = self
             .pool
@@ -219,7 +219,7 @@ impl RedisClient {
             .map_err(|e| Error::from_reason(format!("Redis INCRBY failed: {e}")))
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn hgetall(&self, key: String) -> Result<HashMap<String, String>> {
         let mut conn = self
             .pool
@@ -232,7 +232,7 @@ impl RedisClient {
     }
 
     /// Atomic single-round-trip fixed-window rate limiter implemented via Lua in Redis.
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn rate_limit(
         &self,
         key: String,
@@ -269,7 +269,7 @@ impl RedisClient {
     }
 
     /// Execute any raw Redis command (e.g. `["HSET", "user:1", "name", "Alice"]`).
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn command(&self, args: Vec<String>) -> Result<serde_json::Value> {
         let Some((cmd_name, rest)) = args.split_first() else {
             return Err(Error::from_reason("Redis command args cannot be empty"));
@@ -293,7 +293,7 @@ impl RedisClient {
     }
 
     /// Execute a batch of commands in a single network pipeline round-trip on Tokio.
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn pipeline(&self, commands: Vec<Vec<String>>) -> Result<Vec<serde_json::Value>> {
         if commands.is_empty() {
             return Ok(Vec::new());
@@ -331,7 +331,7 @@ impl RedisClient {
     }
 
     /// Close the connection pool and release idle connections.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn close(&self) {
         self.pool.close();
     }

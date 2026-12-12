@@ -50,7 +50,7 @@ fn normalize_ws(chunks: impl Iterator<Item = impl AsRef<str>>) -> String {
 }
 
 /// Query elements matching a CSS selector and return their tag, text, inner HTML, and attributes.
-#[napi]
+#[napi(catch_unwind)]
 pub fn query_selector_all(html: String, selector: String) -> Result<Vec<HtmlElement>> {
     let parsed_selector = Selector::parse(&selector)
         .map_err(|e| Error::from_reason(format!("Invalid CSS selector '{selector}': {e:?}")))?;
@@ -79,7 +79,7 @@ pub fn query_selector_all(html: String, selector: String) -> Result<Vec<HtmlElem
 
 /// Extract text from the document or from elements matching an optional CSS selector.
 /// Collapses whitespace cleanly between text nodes when `normalizeWhitespace` is true (default: false).
-#[napi]
+#[napi(catch_unwind)]
 pub fn extract_text(
     html: String,
     selector: Option<String>,
@@ -114,7 +114,7 @@ pub fn extract_text(
 }
 
 /// Extract `<title>`, `<meta name="description">`, canonical link, `lang`, favicon, OpenGraph (`og:*`), and Twitter Card tags.
-#[napi]
+#[napi(catch_unwind)]
 pub fn extract_metadata(html: String) -> Result<PageMetadata> {
     let document = Html::parse_document(&html);
 
@@ -189,7 +189,7 @@ pub fn extract_metadata(html: String) -> Result<PageMetadata> {
 }
 
 /// Stream-rewrite HTML using Cloudflare's `lol_html` engine with declarative CSS selector rules.
-#[napi]
+#[napi(catch_unwind)]
 pub fn rewrite_html(html: String, rules: Vec<RewriteRule>) -> Result<String> {
     let mut settings = RewriteStrSettings::new();
 

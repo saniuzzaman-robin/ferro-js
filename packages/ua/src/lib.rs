@@ -207,7 +207,7 @@ fn detect_device_type(ua: &str, os: &str, is_bot: bool) -> &'static str {
 }
 
 /// Zero-dependency, zero-regex HTTP `User-Agent` parser & modern bot/AI-crawler detector.
-#[napi]
+#[napi(catch_unwind)]
 pub fn parse_user_agent(ua: String) -> ParsedUserAgent {
     let bot = detect_bot(&ua);
     let is_bot = bot.is_some();
@@ -231,7 +231,7 @@ pub fn parse_user_agent(ua: String) -> ParsedUserAgent {
 }
 
 /// Fast zero-allocation check for whether a `User-Agent` belongs to a search engine or AI crawler/bot.
-#[napi]
+#[napi(catch_unwind)]
 pub fn is_bot(ua: String) -> bool {
     detect_bot(&ua).is_some()
 }

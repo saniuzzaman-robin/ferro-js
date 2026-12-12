@@ -94,7 +94,7 @@ fn build_reader<'a>(
 }
 
 /// Parse CSV text or Buffer (auto-stripping any leading UTF-8 BOM) into a 2D array of strings.
-#[napi]
+#[napi(catch_unwind)]
 pub fn parse_csv(
     input: Either<String, Buffer>,
     options: Option<CsvParseOptions>,
@@ -120,7 +120,7 @@ pub fn parse_csv(
 }
 
 /// Parse CSV text using the first row as object keys (auto-stripping any leading UTF-8 BOM).
-#[napi]
+#[napi(catch_unwind)]
 pub fn parse_csv_records(
     input: Either<String, Buffer>,
     options: Option<CsvParseOptions>,
@@ -153,7 +153,7 @@ pub fn parse_csv_records(
 }
 
 /// Serialize a 2D array of strings into RFC 4180 CSV text.
-#[napi]
+#[napi(catch_unwind)]
 pub fn stringify_csv(
     rows: Vec<Vec<String>>,
     options: Option<CsvStringifyOptions>,

@@ -71,7 +71,7 @@ fn validate_safe_entry_path(name: &str) -> Result<()> {
 }
 
 /// Create a ZIP archive buffer from an array of `{ name, data }` entries.
-#[napi]
+#[napi(catch_unwind)]
 pub fn zip_files(entries: Vec<ZipEntry>, options: Option<ZipOptions>) -> Result<Buffer> {
     let level = options.and_then(|o| o.level).unwrap_or(6);
     if level > 9 {
@@ -109,7 +109,7 @@ pub fn zip_files(entries: Vec<ZipEntry>, options: Option<ZipOptions>) -> Result<
 }
 
 /// List entries in a ZIP buffer without decompressing file contents.
-#[napi]
+#[napi(catch_unwind)]
 pub fn list_zip(buffer: Buffer) -> Result<Vec<ZipFileInfo>> {
     let mut archive = ZipArchive::new(Cursor::new(buffer.as_ref()))
         .map_err(|e| Error::from_reason(format!("Invalid zip archive: {e}")))?;
@@ -134,7 +134,7 @@ pub fn list_zip(buffer: Buffer) -> Result<Vec<ZipFileInfo>> {
 }
 
 /// Extract all non-directory files from a ZIP buffer with Zip-Slip and Zip-Bomb protection.
-#[napi]
+#[napi(catch_unwind)]
 pub fn unzip_files(buffer: Buffer, options: Option<UnzipOptions>) -> Result<Vec<ZipEntry>> {
     let max_total_bytes: u64 = match options.as_ref().and_then(|o| o.max_total_bytes) {
         Some(v) if v > 0 => v as u64,

@@ -48,7 +48,7 @@ fn top_k_scored(scored: &mut Vec<(usize, u32)>, limit: Option<usize>) {
 }
 
 /// Fuzzy-search a list of strings using Helix's `nucleo-matcher`, sorted by descending score.
-#[napi]
+#[napi(catch_unwind)]
 pub fn fuzzy_search(
     query: String,
     items: Vec<String>,
@@ -118,7 +118,7 @@ pub struct FuzzyIndex {
 
 #[napi]
 impl FuzzyIndex {
-    #[napi(constructor)]
+    #[napi(constructor, catch_unwind)]
     pub fn new(items: Vec<String>) -> Self {
         let encoded = items
             .iter()
@@ -135,7 +135,7 @@ impl FuzzyIndex {
         self.raw.len() as u32
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn search(&self, query: String, options: Option<FuzzyOptions>) -> Vec<FuzzyMatch> {
         if query.is_empty() || self.encoded.is_empty() {
             return Vec::new();

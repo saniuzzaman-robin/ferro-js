@@ -53,7 +53,7 @@ pub struct GeoIpReader {
 #[napi]
 impl GeoIpReader {
     /// Open a MaxMind `.mmdb` file from disk into Rust memory.
-    #[napi(factory)]
+    #[napi(factory, catch_unwind)]
     pub fn open_file(path: String) -> Result<Self> {
         let reader = Reader::open_readfile(&path)
             .map_err(|e| Error::from_reason(format!("Failed to open MMDB file '{path}': {e}")))?;
@@ -61,7 +61,7 @@ impl GeoIpReader {
     }
 
     /// Load a MaxMind `.mmdb` database from a Node `Buffer`.
-    #[napi(factory)]
+    #[napi(factory, catch_unwind)]
     pub fn from_buffer(buffer: Buffer) -> Result<Self> {
         let reader = Reader::from_source(buffer.to_vec())
             .map_err(|e| Error::from_reason(format!("Invalid MMDB buffer: {e}")))?;
@@ -87,7 +87,7 @@ impl GeoIpReader {
     }
 
     /// Look up country information for an IPv4 or IPv6 address.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn lookup_country(&self, ip: String) -> Result<Option<CountryLookup>> {
         let addr = parse_ip(&ip)?;
         let result = self
@@ -111,7 +111,7 @@ impl GeoIpReader {
     }
 
     /// Look up city & geolocation information for an IPv4 or IPv6 address.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn lookup_city(&self, ip: String) -> Result<Option<CityLookup>> {
         let addr = parse_ip(&ip)?;
         let result = self
@@ -138,7 +138,7 @@ impl GeoIpReader {
     }
 
     /// Look up ASN information (for GeoLite2-ASN databases).
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn lookup_asn(&self, ip: String) -> Result<Option<AsnLookup>> {
         let addr = parse_ip(&ip)?;
         let result = self
@@ -162,7 +162,7 @@ impl GeoIpReader {
     }
 
     /// Look up the raw decoded MMDB record as JSON (works for Country, City, ASN, or custom MMDBs).
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn lookup_raw(&self, ip: String) -> Result<Option<serde_json::Value>> {
         let addr = parse_ip(&ip)?;
         let result = self

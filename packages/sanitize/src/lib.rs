@@ -60,7 +60,7 @@ fn configure_builder<'a>(opts: &'a SanitizeOptions) -> Builder<'a> {
 }
 
 /// Sanitize untrusted HTML with zero `jsdom` overhead using Rust's `ammonia`.
-#[napi]
+#[napi(catch_unwind)]
 pub fn sanitize_html(input: String, options: Option<SanitizeOptions>) -> String {
     match options {
         None => ammonia::clean(&input),
@@ -76,12 +76,12 @@ pub struct HtmlSanitizer {
 
 #[napi]
 impl HtmlSanitizer {
-    #[napi(constructor)]
+    #[napi(constructor, catch_unwind)]
     pub fn new(options: Option<SanitizeOptions>) -> Self {
         Self { options }
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn clean(&self, input: String) -> String {
         match &self.options {
             None => ammonia::clean(&input),

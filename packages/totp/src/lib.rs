@@ -191,7 +191,7 @@ fn percent_encode(input: &str) -> String {
 }
 
 /// Generate a cryptographically random Base32-encoded secret (default: 20 bytes / 160-bit, range 16..=64).
-#[napi]
+#[napi(catch_unwind)]
 pub fn generate_secret(num_bytes: Option<u32>) -> Result<String> {
     let len = num_bytes.unwrap_or(20) as usize;
     if !(16..=64).contains(&len) {
@@ -205,7 +205,7 @@ pub fn generate_secret(num_bytes: Option<u32>) -> Result<String> {
 }
 
 /// Generate an RFC 4226 HOTP code for a Base32 secret and counter.
-#[napi]
+#[napi(catch_unwind)]
 pub fn generate_hotp(
     secret_base32: String,
     counter: i64,
@@ -221,7 +221,7 @@ pub fn generate_hotp(
 }
 
 /// Generate an RFC 6238 TOTP code for a Base32 secret.
-#[napi]
+#[napi(catch_unwind)]
 pub fn generate_totp(secret_base32: String, options: Option<TotpOptions>) -> Result<String> {
     let secret = base32_decode(&secret_base32)?;
     let algo = HashAlgo::parse(options.as_ref().and_then(|o| o.algorithm.as_deref()))?;
@@ -236,7 +236,7 @@ pub fn generate_totp(secret_base32: String, options: Option<TotpOptions>) -> Res
 
 /// Verify a TOTP code in constant time and return the matched time-step delta (e.g. `-1`, `0`, `+1`),
 /// or `null` if invalid. Useful for preventing code replay attacks.
-#[napi]
+#[napi(catch_unwind)]
 pub fn verify_totp_delta(
     secret_base32: String,
     token: String,
@@ -264,7 +264,7 @@ pub fn verify_totp_delta(
             continue;
         }
         let expected = hotp_code(&secret, c as u64, algo, digits)?;
-        if expected.as_bytes().len() == token_bytes.len()
+        if expected.len() == token_bytes.len()
             && bool::from(expected.as_bytes().ct_eq(token_bytes))
             && matched_delta.is_none()
         {
@@ -276,7 +276,7 @@ pub fn verify_totp_delta(
 }
 
 /// Verify a user-supplied TOTP code in constant time against a Base32 secret.
-#[napi]
+#[napi(catch_unwind)]
 pub fn verify_totp(
     secret_base32: String,
     token: String,
@@ -286,7 +286,7 @@ pub fn verify_totp(
 }
 
 /// Build an RFC-compliant `otpauth://totp/...` URI for QR enrollment in authenticator apps.
-#[napi]
+#[napi(catch_unwind)]
 pub fn build_otp_auth_url(options: OtpAuthOptions) -> Result<String> {
     // Validate the secret is valid Base32 before emitting a URI.
     let _ = base32_decode(&options.secret)?;

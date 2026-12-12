@@ -29,7 +29,7 @@ fn parse_country(code: Option<&str>) -> Result<Option<country::Id>> {
 }
 
 /// Parse a phone number and return its validity, detected country, and formatted representations.
-#[napi]
+#[napi(catch_unwind)]
 pub fn parse_phone(input: String, default_country: Option<String>) -> Result<ParsedPhone> {
     let region = parse_country(default_country.as_deref())?;
     let number = phonenumber::parse(region, &input)
@@ -48,7 +48,7 @@ pub fn parse_phone(input: String, default_country: Option<String>) -> Result<Par
 }
 
 /// Check whether a string is a valid phone number (returns `false` instead of throwing on unparseable input).
-#[napi]
+#[napi(catch_unwind)]
 pub fn is_valid_phone(input: String, default_country: Option<String>) -> Result<bool> {
     let region = parse_country(default_country.as_deref())?;
     match phonenumber::parse(region, &input) {
@@ -58,7 +58,7 @@ pub fn is_valid_phone(input: String, default_country: Option<String>) -> Result<
 }
 
 /// Format a phone number as `"e164"`, `"international"`, `"national"`, or `"rfc3966"`.
-#[napi]
+#[napi(catch_unwind)]
 pub fn format_phone(
     input: String,
     format: String,

@@ -401,14 +401,17 @@ fn row_to_json(row: &Row) -> serde_json::Value {
 }
 
 fn build_rustls_connector() -> Result<MakeRustlsConnect> {
+    // rustls 0.23.48 deprecated the ring provider (no post-quantum key exchange); the
+    // replacement is aws-lc-rs, which needs cmake/NASM in every build target. Revisit in the pg phase.
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
     let mut root_store = RootCertStore::empty();
     root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config =
-        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .map_err(|e| Error::from_reason(format!("Failed to configure rustls TLS: {e}")))?
-            .with_root_certificates(root_store)
-            .with_no_client_auth();
+    let config = ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| Error::from_reason(format!("Failed to configure rustls TLS: {e}")))?
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
     Ok(MakeRustlsConnect::new(config))
 }
 
@@ -461,7 +464,7 @@ pub struct PgPool {
 #[napi]
 impl PgPool {
     /// Create a PostgreSQL connection pool from a `postgres://` URL.
-    #[napi(factory)]
+    #[napi(factory, catch_unwind)]
     pub fn connect(url: String, options: Option<PgPoolOptions>) -> Result<Self> {
         let use_tls = options
             .as_ref()
@@ -487,7 +490,7 @@ impl PgPool {
         Ok(Self { pool })
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn ping(&self) -> Result<bool> {
         let client = self
             .pool
@@ -501,7 +504,7 @@ impl PgPool {
         Ok(true)
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn query(
         &self,
         sql: String,
@@ -510,7 +513,7 @@ impl PgPool {
         run_query(&self.pool, &sql, params).await
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn execute(
         &self,
         sql: String,
@@ -539,7 +542,7 @@ impl PgPool {
 
     /// Execute a list of SQL statements atomically inside a single database transaction
     /// (`BEGIN` ... `COMMIT`, with automatic `ROLLBACK` on any error).
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn transaction(&self, queries: Vec<PgBatchQuery>) -> Result<Vec<PgQueryResult>> {
         let mut client = self
             .pool
@@ -578,7 +581,7 @@ impl PgPool {
     }
 
     /// Execute multiple read/independent queries concurrently across pooled connections on Tokio.
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn query_batch(
         &self,
         queries: Vec<PgBatchQuery>,
@@ -613,7 +616,7 @@ impl PgPool {
     }
 
     /// Close the connection pool and release idle connections.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn close(&self) {
         self.pool.close();
     }

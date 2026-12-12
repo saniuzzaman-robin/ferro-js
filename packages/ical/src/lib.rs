@@ -279,7 +279,7 @@ fn push_folded(out: &mut String, line: &str) {
 }
 
 /// Zero-dependency RFC 5545 iCalendar (`.ics`) generator with UTF-8-safe 75-octet line folding.
-#[napi]
+#[napi(catch_unwind)]
 pub fn generate_ics(input: IcalCalendarInput) -> Result<String> {
     let prod_id = input.prod_id.as_deref().unwrap_or("-//ferro-js//ical//EN");
     let mut out = String::with_capacity(256 + input.events.len() * 256);
@@ -348,7 +348,7 @@ pub fn generate_ics(input: IcalCalendarInput) -> Result<String> {
 }
 
 /// Zero-dependency RFC 5545 iCalendar (`.ics`) parser with proper line unfolding & full event fields.
-#[napi]
+#[napi(catch_unwind)]
 pub fn parse_ics(ics: String) -> Result<Vec<ParsedIcalEvent>> {
     // RFC 5545 Section 3.1: unfold CRLF (or LF) followed by a single space or horizontal tab.
     let mut lines: Vec<String> = Vec::new();

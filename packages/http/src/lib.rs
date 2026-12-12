@@ -284,7 +284,7 @@ pub struct HttpClient {
 
 #[napi]
 impl HttpClient {
-    #[napi(constructor)]
+    #[napi(constructor, catch_unwind)]
     pub fn new(options: Option<HttpClientOptions>) -> Result<Self> {
         let timeout = options
             .as_ref()
@@ -356,7 +356,7 @@ impl HttpClient {
         Ok(Self { client, cfg })
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn request(&self, options: HttpRequestOptions) -> Result<HttpResponse> {
         let (status, ok, url, headers, set_cookies, bytes) =
             execute_request_raw(&self.client, &self.cfg, options).await?;
@@ -371,7 +371,7 @@ impl HttpClient {
     }
 
     /// Execute an HTTP request and parse the JSON response directly in Rust off Node's event loop.
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn request_json(&self, options: HttpRequestOptions) -> Result<HttpJsonResponse> {
         let (status, ok, url, headers, set_cookies, bytes) =
             execute_request_raw(&self.client, &self.cfg, options).await?;
@@ -387,7 +387,7 @@ impl HttpClient {
         })
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn get(
         &self,
         url: String,
@@ -406,7 +406,7 @@ impl HttpClient {
         .await
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn get_json(
         &self,
         url: String,
@@ -425,7 +425,7 @@ impl HttpClient {
         .await
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn post(
         &self,
         url: String,
@@ -445,7 +445,7 @@ impl HttpClient {
         .await
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn post_json(
         &self,
         url: String,
@@ -471,7 +471,7 @@ impl HttpClient {
         .await
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn put(
         &self,
         url: String,
@@ -491,7 +491,7 @@ impl HttpClient {
         .await
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn patch(
         &self,
         url: String,
@@ -511,7 +511,7 @@ impl HttpClient {
         .await
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn delete(
         &self,
         url: String,
@@ -532,7 +532,7 @@ impl HttpClient {
 
     /// Execute a batch of HTTP requests in parallel across Tokio's multi-threaded worker pool
     /// with bounded concurrency, preserving input order in the returned array.
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn request_batch(
         &self,
         requests: Vec<HttpRequestOptions>,

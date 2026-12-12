@@ -69,7 +69,7 @@ fn range_to_rows(range: &Range<Data>, raw_dates: bool) -> Vec<Vec<serde_json::Va
 }
 
 /// List all sheet names in an `.xlsx` buffer without parsing cell data.
-#[napi]
+#[napi(catch_unwind)]
 pub fn get_sheet_names(buffer: Buffer) -> Result<Vec<String>> {
     let cursor = Cursor::new(buffer.as_ref());
     let workbook: Xlsx<_> = Xlsx::new(cursor)
@@ -78,7 +78,7 @@ pub fn get_sheet_names(buffer: Buffer) -> Result<Vec<String>> {
 }
 
 /// Read a single named sheet from an `.xlsx` buffer (avoids parsing unused sheets).
-#[napi]
+#[napi(catch_unwind)]
 pub fn read_xlsx_sheet(
     buffer: Buffer,
     sheet_name: String,
@@ -98,7 +98,7 @@ pub fn read_xlsx_sheet(
 }
 
 /// Read all sheets from an `.xlsx` buffer using `calamine`.
-#[napi]
+#[napi(catch_unwind)]
 pub fn read_xlsx(buffer: Buffer, options: Option<ReadXlsxOptions>) -> Result<Vec<SheetData>> {
     let raw_dates = options.and_then(|o| o.raw_dates).unwrap_or(false);
     let cursor = Cursor::new(buffer.as_ref());
@@ -123,7 +123,7 @@ pub fn read_xlsx(buffer: Buffer, options: Option<ReadXlsxOptions>) -> Result<Vec
 
 /// Write sheets and rows into an `.xlsx` buffer using `rust_xlsxwriter`.
 /// Validates Excel's row (1,048,576) and column (16,384) limits to prevent silent truncation.
-#[napi]
+#[napi(catch_unwind)]
 pub fn write_xlsx(sheets: Vec<SheetData>, options: Option<WriteXlsxOptions>) -> Result<Buffer> {
     let bold_header = options
         .as_ref()

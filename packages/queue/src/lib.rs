@@ -249,7 +249,7 @@ fn create_pool(url: &str, max_size: usize) -> Result<Pool> {
 
 /// Compute the next fire timestamp (Unix ms) strictly after `afterMs` (defaults to `Date.now()`)
 /// for a standard 5-field cron expression (`minute hour dom month dow`).
-#[napi]
+#[napi(catch_unwind)]
 pub fn next_cron_timestamp(
     expr: String,
     after_ms: Option<i64>,
@@ -365,7 +365,7 @@ pub struct Queue {
 
 #[napi]
 impl Queue {
-    #[napi(factory)]
+    #[napi(factory, catch_unwind)]
     pub fn connect(
         redis_url: String,
         queue_name: String,
@@ -408,7 +408,7 @@ impl Queue {
         })
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn ping(&self) -> Result<String> {
         let mut conn = self
             .pool
@@ -422,7 +422,7 @@ impl Queue {
     }
 
     /// Enqueue a single job (immediate or delayed) atomically in Redis. Returns the job ID.
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn enqueue(
         &self,
         name: String,
@@ -491,7 +491,7 @@ impl Queue {
     }
 
     /// Enqueue many jobs in a single Redis pipeline round-trip (with automatic NOSCRIPT recovery).
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn enqueue_batch(&self, jobs: Vec<BatchEnqueueItem>) -> Result<Vec<String>> {
         if jobs.is_empty() {
             return Ok(Vec::new());
@@ -570,7 +570,7 @@ impl Queue {
     }
 
     /// Register or update a repeatable job schedule (fixed `everyMs` interval or 5-field `cron`).
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn upsert_schedule(
         &self,
         schedule_id: String,
@@ -648,7 +648,7 @@ impl Queue {
         Ok(())
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn remove_schedule(&self, schedule_id: String) -> Result<bool> {
         let mut conn = self
             .pool
@@ -664,7 +664,7 @@ impl Queue {
         Ok(removed > 0)
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn get_counts(&self) -> Result<QueueCounts> {
         let mut conn = self
             .pool
@@ -691,7 +691,7 @@ impl Queue {
         })
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn get_failed(&self, limit: Option<u32>) -> Result<Vec<FailedJob>> {
         let count = limit.unwrap_or(50).min(500) as isize;
         if count <= 0 {
@@ -746,7 +746,7 @@ impl Queue {
     }
 
     /// Re-queue a failed job by ID (resets `attemptsMade` to 0).
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn retry_failed(&self, job_id: String) -> Result<bool> {
         let mut conn = self
             .pool
@@ -775,7 +775,7 @@ impl Queue {
     }
 
     /// Remove all waiting and delayed jobs (and their job hashes) from the queue.
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn drain(&self) -> Result<i64> {
         let mut conn = self
             .pool
@@ -792,7 +792,7 @@ impl Queue {
         Ok(removed)
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn close(&self) {
         self.pool.close();
     }
@@ -894,7 +894,7 @@ impl Drop for QueueWorker {
 #[napi]
 impl QueueWorker {
     /// Start consuming jobs from `queueName`. `processor` may be sync or async (return a Promise).
-    #[napi(factory)]
+    #[napi(factory, catch_unwind)]
     pub fn start(
         env: Env,
         redis_url: String,
@@ -1125,7 +1125,7 @@ impl QueueWorker {
     }
 
     /// Gracefully stop claiming new jobs, wait for active jobs to finish, and close the Redis pool.
-    #[napi]
+    #[napi(catch_unwind)]
     pub async fn close(&self) -> Result<()> {
         let _ = self.shutdown_tx.send(true);
         let handle = { self.handle.lock().await.take() };
