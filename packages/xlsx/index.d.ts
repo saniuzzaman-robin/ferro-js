@@ -10,6 +10,11 @@ export interface SheetData {
 export interface ReadXlsxOptions {
   /** Keep raw Excel numeric date serials instead of converting to ISO-8601 strings (default: false). */
   rawDates?: boolean
+  /**
+   * Maximum number of cells (rows x columns, counted from A1) to materialize across all
+   * sheets read; larger workbooks are rejected (default: 5,000,000).
+   */
+  maxCells?: number
 }
 export interface WriteXlsxOptions {
   /** Bold the first row of each sheet (default: false). */
@@ -30,3 +35,7 @@ export declare function readXlsx(buffer: Buffer, options?: ReadXlsxOptions | und
  * Validates Excel's row (1,048,576) and column (16,384) limits to prevent silent truncation.
  */
 export declare function writeXlsx(sheets: Array<SheetData>, options?: WriteXlsxOptions | undefined | null): Buffer
+/** Async twin of `readXlsx`: parses on the libuv thread pool so the event loop stays free. */
+export declare function readXlsxAsync(buffer: Buffer, options?: ReadXlsxOptions | undefined | null): Promise<Array<SheetData>>
+/** Async twin of `writeXlsx`: builds the workbook on the libuv thread pool. */
+export declare function writeXlsxAsync(sheets: Array<SheetData>, options?: WriteXlsxOptions | undefined | null): Promise<Buffer>
