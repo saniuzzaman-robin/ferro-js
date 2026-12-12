@@ -14,3 +14,17 @@ test('parsePhone returns detected country ISO code alongside formatted numbers',
 
   assert.equal(formatPhone('01711000000', 'e164', 'BD'), '+8801711000000');
 });
+
+test('nationalNumber keeps significant leading zeros and type is reported', () => {
+  const it = parsePhone('+390612345678');
+  assert.equal(it.nationalNumber, '0612345678');
+  assert.equal(parsePhone('+8801712345678').type, 'mobile');
+  assert.equal(parsePhone('+442071838750').type, 'fixed_line');
+  assert.equal(parsePhone('+14155552671').type, 'fixed_line_or_mobile');
+});
+
+test('isValidPhone returns false for unparseable input and throws only for a bad country argument', () => {
+  assert.equal(isValidPhone('not a number', 'BD'), false);
+  assert.equal(isValidPhone('', undefined), false);
+  assert.throws(() => isValidPhone('01712345678', 'XX'), /Invalid ISO-3166/);
+});

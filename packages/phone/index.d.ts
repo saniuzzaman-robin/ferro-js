@@ -8,7 +8,14 @@ export interface ParsedPhone {
   /** Detected ISO-3166 alpha-2 country code (e.g. `"BD"`, `"US"`), if resolvable. */
   country?: string
   countryCode: number
+  /** National significant number, including any leading zeros that are part of it (e.g. Italy). */
   nationalNumber: string
+  /**
+   * Line type: `"mobile"`, `"fixed_line"`, `"fixed_line_or_mobile"`, `"toll_free"`,
+   * `"premium_rate"`, `"voip"`, ... or `"unknown"`. Numbers whose region the underlying
+   * library cannot resolve (e.g. Italian fixed lines with a leading `0`) report `"unknown"`.
+   */
+  type: string
   e164: string
   international: string
   national: string

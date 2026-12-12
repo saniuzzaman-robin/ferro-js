@@ -1,6 +1,6 @@
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use phonenumber::{country, Mode};
+use phonenumber::{country, metadata::DATABASE, Mode, Type};
 
 #[napi(object)]
 pub struct ParsedPhone {
@@ -8,11 +8,39 @@ pub struct ParsedPhone {
     /// Detected ISO-3166 alpha-2 country code (e.g. `"BD"`, `"US"`), if resolvable.
     pub country: Option<String>,
     pub country_code: u32,
+    /// National significant number, including any leading zeros that are part of it (e.g. Italy).
     pub national_number: String,
+    /// Line type: `"mobile"`, `"fixed_line"`, `"fixed_line_or_mobile"`, `"toll_free"`,
+    /// `"premium_rate"`, `"voip"`, ... or `"unknown"`. Numbers whose region the underlying
+    /// library cannot resolve (e.g. Italian fixed lines with a leading `0`) report `"unknown"`.
+    #[napi(js_name = "type")]
+    pub number_type: String,
     pub e164: String,
     pub international: String,
     pub national: String,
     pub rfc3966: String,
+}
+
+fn type_name(t: Type) -> &'static str {
+    match t {
+        Type::FixedLine => "fixed_line",
+        Type::Mobile => "mobile",
+        Type::FixedLineOrMobile => "fixed_line_or_mobile",
+        Type::TollFree => "toll_free",
+        Type::PremiumRate => "premium_rate",
+        Type::SharedCost => "shared_cost",
+        Type::PersonalNumber => "personal_number",
+        Type::Voip => "voip",
+        Type::Pager => "pager",
+        Type::Uan => "uan",
+        Type::Emergency => "emergency",
+        Type::Voicemail => "voicemail",
+        Type::ShortCode => "short_code",
+        Type::StandardRate => "standard_rate",
+        Type::Carrier => "carrier",
+        Type::NoInternational => "no_international",
+        Type::Unknown => "unknown",
+    }
 }
 
 fn parse_country(code: Option<&str>) -> Result<Option<country::Id>> {
@@ -39,7 +67,8 @@ pub fn parse_phone(input: String, default_country: Option<String>) -> Result<Par
         valid: phonenumber::is_valid(&number),
         country: number.country().id().map(|id| id.as_ref().to_owned()),
         country_code: u32::from(number.code().value()),
-        national_number: number.national().value().to_string(),
+        national_number: number.national().to_string(),
+        number_type: type_name(number.number_type(&DATABASE)).to_owned(),
         e164: number.format().mode(Mode::E164).to_string(),
         international: number.format().mode(Mode::International).to_string(),
         national: number.format().mode(Mode::National).to_string(),
