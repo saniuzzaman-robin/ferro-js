@@ -91,6 +91,13 @@ fn civil_from_days(z: i64) -> (i32, u32, u32) {
     (year, m as u32, d as u32)
 }
 
+/// True when every byte in `range` exists and is an ASCII digit. Checking this
+/// before slicing guarantees the slice boundaries fall on UTF-8 char boundaries.
+fn digits_at(b: &[u8], range: std::ops::Range<usize>) -> bool {
+    b.get(range)
+        .is_some_and(|d| d.iter().all(u8::is_ascii_digit))
+}
+
 /// Parse an RFC 3339 timestamp (`YYYY-MM-DDTHH:MM:SS[.fff](Z|+HH:MM|-HH:MM)`) and normalize to UTC `YYYYMMDDTHHMMSSZ`.
 fn parse_rfc3339_to_ics_utc(iso: &str, field: &str) -> Result<String> {
     let s = iso.trim();
@@ -101,6 +108,9 @@ fn parse_rfc3339_to_ics_utc(iso: &str, field: &str) -> Result<String> {
         || (b[10] != b'T' && b[10] != b't')
         || b[13] != b':'
         || b[16] != b':'
+        || ![0..4, 5..7, 8..10, 11..13, 14..16, 17..19]
+            .into_iter()
+            .all(|r| digits_at(b, r))
     {
         return Err(Error::from_reason(format!(
             "Invalid RFC 3339 timestamp for '{field}' ('{iso}')"
@@ -154,6 +164,8 @@ fn parse_rfc3339_to_ics_utc(iso: &str, field: &str) -> Result<String> {
     } else if rest.len() == 6
         && (rest.starts_with('+') || rest.starts_with('-'))
         && rest.as_bytes()[3] == b':'
+        && digits_at(rest.as_bytes(), 1..3)
+        && digits_at(rest.as_bytes(), 4..6)
     {
         let sign: i64 = if rest.starts_with('+') { 1 } else { -1 };
         let oh: i64 = rest[1..3]
@@ -191,7 +203,7 @@ fn parse_rfc3339_to_ics_utc(iso: &str, field: &str) -> Result<String> {
 fn ics_timestamp_to_iso(val: &str) -> String {
     let s = val.trim();
     let b = s.as_bytes();
-    if b.len() >= 15 && b[8] == b'T' {
+    if b.len() >= 15 && b[8] == b'T' && digits_at(b, 0..8) && digits_at(b, 9..15) {
         let suffix = if s.ends_with('Z') { "Z" } else { "" };
         return format!(
             "{}-{}-{}T{}:{}:{}{}",

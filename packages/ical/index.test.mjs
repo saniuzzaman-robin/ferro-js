@@ -50,3 +50,22 @@ test('generateIcs rejects invalid ISO timestamps cleanly', () => {
     /Out-of-range RFC 3339/,
   );
 });
+
+test('generateIcs rejects non-ASCII and non-digit timestamps without crashing', () => {
+  for (const starts of [
+    '2026-12-25T10:00:0é0Z',
+    '2026-12-25T10:00:00+0é:00',
+    '2é26-12-25T10:00:00Z',
+    '+026-12-25T10:00:00Z',
+    '2026-12-25T10:00:00+-1:00',
+  ]) {
+    assert.throws(() => generateIcs({ events: [{ summary: 'x', starts }] }), /Invalid|Missing timezone/, starts);
+  }
+});
+
+test('parseIcs leaves malformed non-ASCII timestamps unchanged instead of crashing', () => {
+  const ics = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:202é122T100000Z\r\nDTEND:20261225Té00000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+  const [event] = parseIcs(ics);
+  assert.equal(event.starts, '202é122T100000Z');
+  assert.equal(event.ends, '20261225Té00000Z');
+});
