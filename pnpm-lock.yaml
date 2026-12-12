@@ -22,15 +22,23 @@ importers:
 
   packages/html: {}
 
+  packages/http: {}
+
   packages/ical: {}
 
   packages/json-validate: {}
 
   packages/markdown: {}
 
+  packages/mongo: {}
+
+  packages/pg: {}
+
   packages/phone: {}
 
   packages/qr: {}
+
+  packages/redis: {}
 
   packages/sanitize: {}
 

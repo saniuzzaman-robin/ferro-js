@@ -1,6 +1,6 @@
 # ferro-js
 
-A Cargo + pnpm (`napi-rs`) monorepo of 15 high-performance, low-memory native Node.js libraries powered by Rust, targeting underserved gaps in the npm ecosystem.
+A Cargo + pnpm (`napi-rs`) monorepo of 19 high-performance, low-memory native Node.js libraries powered by Rust, targeting underserved gaps in the npm ecosystem.
 
 ## Packages
 
@@ -21,6 +21,10 @@ A Cargo + pnpm (`napi-rs`) monorepo of 15 high-performance, low-memory native No
 | [`@ferro-js/ua`](./packages/ua) | `woothee` | `ua-parser-js` | High-speed `User-Agent` parsing & bot detection |
 | [`@ferro-js/totp`](./packages/totp) | `totp-rs` | `otplib`, `speakeasy` | RFC 6238 TOTP generation, skew verification & `otpauth://` URIs |
 | [`@ferro-js/ical`](./packages/ical) | `icalendar` | `ical-generator`, `node-ical` | RFC 5545 `.ics` calendar generation & parsing |
+| [`@ferro-js/http`](./packages/http) | `reqwest` + `tokio` + `rustls` | `axios`, `got` | Multi-threaded HTTP/2 pool, brotli/zstd, parallel `requestBatch` off Node's event loop |
+| [`@ferro-js/redis`](./packages/redis) | `deadpool-redis` + `tokio` | `ioredis`, `node-redis` | Multi-threaded pooled async Redis + native single-round-trip `pipeline` |
+| [`@ferro-js/pg`](./packages/pg) | `tokio-postgres` + `deadpool-postgres` | `pg` | Binary-protocol Postgres pool, prepared-statement cache & concurrent `queryBatch` |
+| [`@ferro-js/mongo`](./packages/mongo) | `mongodb` + `tokio` | `mongodb`, `mongoose` | Native Rust BSON decoding & multi-threaded connection pool |
 
 ## Build & Test
 

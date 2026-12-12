@@ -1,0 +1,52 @@
+{
+  "name": "@ferro-js/pg",
+  "version": "0.1.0",
+  "description": "High-throughput, multi-threaded pooled PostgreSQL client for Node.js powered by Rust (tokio-postgres + deadpool-postgres)",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md"
+  ],
+  "keywords": [
+    "postgres",
+    "postgresql",
+    "pg",
+    "sql",
+    "pool",
+    "rust",
+    "napi"
+  ],
+  "engines": {
+    "node": ">= 18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "napi": {
+    "name": "ferro-js-pg",
+    "triples": {
+      "defaults": false,
+      "additional": [
+        "x86_64-apple-darwin",
+        "aarch64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+        "x86_64-pc-windows-msvc"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "napi build --platform --release",
+    "build:debug": "napi build --platform",
+    "test": "node --test"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/saniuzzaman-robin/ferro-js.git",
+    "directory": "packages/pg"
+  }
+}

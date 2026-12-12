@@ -16,6 +16,10 @@ members = [
   "packages/ua",
   "packages/totp",
   "packages/ical",
+  "packages/http",
+  "packages/redis",
+  "packages/pg",
+  "packages/mongo",
 ]
 
 [workspace.package]

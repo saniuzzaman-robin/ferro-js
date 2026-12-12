@@ -1,0 +1,18 @@
+[package]
+name = "ferro-js-redis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "2", default-features = false, features = ["napi8", "serde-json", "async", "tokio_rt"] }
+napi-derive.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+deadpool-redis = { version = "0.23", features = ["rt_tokio_1"] }
+
+[build-dependencies]
+napi-build.workspace = true
