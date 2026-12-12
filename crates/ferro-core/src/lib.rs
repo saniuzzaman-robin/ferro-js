@@ -125,6 +125,87 @@ impl TypeName for ExtendedJson {
 
 impl ValidateNapiValue for ExtendedJson {}
 
+/// An error whose JS `code` is chosen by the caller (a SQLSTATE, `"ECONNREFUSED"`, ...) instead of
+/// napi's fixed `Status` names, plus optional string properties (`detail`, `constraint`, ...).
+///
+/// napi 2 async exports can only fail with a `Status`-coded `Error`, so return
+/// `Result<Outcome<T>>` and put this in `Outcome::Err`: the JS `Error` is built on the JS thread
+/// when the promise settles.
+#[derive(Clone, Debug)]
+pub struct CodedError {
+    pub code: String,
+    pub message: String,
+    pub props: Vec<(&'static str, String)>,
+}
+
+impl CodedError {
+    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+            props: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn with_prop(mut self, name: &'static str, value: impl Into<String>) -> Self {
+        self.props.push((name, value.into()));
+        self
+    }
+
+    fn into_js_error(self, env: sys::napi_env) -> Result<Error> {
+        // SAFETY: `env` is the live env handed to `ToNapiValue::to_napi_value` on the JS thread.
+        let env = unsafe { Env::from_raw(env) };
+        let mut obj = env.create_error(Error::from_reason(self.message))?;
+        obj.set_named_property("code", env.create_string(&self.code)?)?;
+        for (name, value) in &self.props {
+            obj.set_named_property(name, env.create_string(value)?)?;
+        }
+        Ok(Error::from(obj.into_unknown()))
+    }
+}
+
+impl std::fmt::Display for CodedError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "[{}] {}", self.code, self.message)
+    }
+}
+
+/// Success value or [`CodedError`]; converts to the value, or rejects with a JS `Error` that
+/// carries `code` (and any props) when it is turned into a JS value.
+pub enum Outcome<T> {
+    Ok(T),
+    Err(CodedError),
+}
+
+impl<T> From<std::result::Result<T, CodedError>> for Outcome<T> {
+    fn from(r: std::result::Result<T, CodedError>) -> Self {
+        match r {
+            Ok(v) => Self::Ok(v),
+            Err(e) => Self::Err(e),
+        }
+    }
+}
+
+impl<T: ToNapiValue> ToNapiValue for Outcome<T> {
+    unsafe fn to_napi_value(env: sys::napi_env, val: Self) -> Result<sys::napi_value> {
+        match val {
+            Outcome::Ok(v) => T::to_napi_value(env, v),
+            Outcome::Err(e) => Err(e.into_js_error(env)?),
+        }
+    }
+}
+
+impl<T: TypeName> TypeName for Outcome<T> {
+    fn type_name() -> &'static str {
+        T::type_name()
+    }
+
+    fn value_type() -> ValueType {
+        T::value_type()
+    }
+}
+
 type BlockingFn<T> = Box<dyn FnOnce() -> Result<T> + Send>;
 
 /// Runs a closure on libuv's thread pool and resolves a JS promise with its result.
