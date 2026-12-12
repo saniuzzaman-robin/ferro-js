@@ -157,10 +157,18 @@ test('upsert, replaceOne, pipeline updates, findOneAndUpdate and findOneAndDelet
     }
   }));
 
-test('bulkWrite runs mixed operations in order and reports failures with their index', live, () =>
+test('bulkWrite runs mixed operations in order and reports failures with their index (MongoDB 8+)', live, (t) =>
   withClient({ resultFormat: 'native' }, async (client) => {
     const c = client.collection(DB, 'bulk');
     try {
+      const probe = await c.bulkWrite([{ insertOne: { document: { probe: true } } }]).catch((e) => e);
+      if (probe instanceof Error) {
+        assert.equal(probe.code, 'MONGO_UNSUPPORTED_SERVER', 'older servers must report a clear error');
+        assert.match(probe.message, /8\.0/);
+        t.skip('server is older than MongoDB 8.0');
+        return;
+      }
+      await c.deleteMany({});
       await c.createIndex({ k: 1 }, { unique: true, name: 'k_unique' });
       const res = await c.bulkWrite([
         { insertOne: { document: { k: 1, v: 'a' } } },
@@ -187,6 +195,14 @@ test('bulkWrite runs mixed operations in order and reports failures with their i
       const unordered = c.bulkWrite([{ insertOne: { document: { k: 1 } } }, { insertOne: { document: { k: 12 } } }], { ordered: false });
       await assert.rejects(unordered, (e) => e.code === 11000);
       assert.equal(await c.countDocuments({ k: 12 }), 1);
+
+      // bulkWrite also runs inside a transaction and rolls back with it.
+      const session = await client.startSession();
+      await session.startTransaction();
+      await session.collection(DB, 'bulk').bulkWrite([{ insertOne: { document: { k: 99 } } }]);
+      assert.equal(await c.countDocuments({ k: 99 }), 0);
+      await session.abortTransaction();
+      assert.equal(await c.countDocuments({ k: 99 }), 0);
 
       const names = (await c.listIndexes()).map((i) => i.name);
       assert.ok(names.includes('k_unique') && names.includes('_id_'));
@@ -269,7 +285,7 @@ test('transactions: withTransaction commits, aborts and re-throws; manual sessio
 
       await session.startTransaction();
       await tx.insertOne({ name: 'd', balance: 1 });
-      await tx.bulkWrite([{ updateOne: { filter: { name: 'd' }, update: { $set: { balance: 2 } } } }]);
+      await tx.updateOne({ name: 'd' }, { $set: { balance: 2 } });
       assert.equal((await tx.aggregate([{ $match: { name: 'd' } }]))[0].balance, 2);
       await session.commitTransaction();
       assert.equal((await accounts.findOne({ name: 'd' })).balance, 2);

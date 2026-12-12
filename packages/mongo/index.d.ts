@@ -51,7 +51,7 @@ export interface MongoFindOneAndOptions {
   maxTimeMs?: number
 }
 export interface MongoBulkWriteOptions {
-  /** Stop at the first failing operation (default: true). */
+  /** Stop at the first failing operation (default: true). Requires MongoDB 8.0 or later. */
   ordered?: boolean
 }
 export interface MongoBulkWriteResult {
