@@ -1,6 +1,6 @@
 use std::net::IpAddr;
 
-use maxminddb::{geoip2, Reader};
+use maxminddb::{geoip2, Mmap, Reader};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
@@ -38,6 +38,80 @@ pub struct GeoIpMetadata {
     pub node_count: u32,
 }
 
+#[napi(object)]
+pub struct GeoIpOptions {
+    /// `openFile` only: memory-map the file instead of reading it into memory, so the OS shares
+    /// and lazily pages it. Replace the database by renaming a new file over the old one; never
+    /// truncate or rewrite it in place while it is open (default: false).
+    pub mmap: Option<bool>,
+    /// Language for `countryName` / `cityName` / `name`: `"en"` (default), `"de"`, `"es"`, `"fr"`,
+    /// `"ja"`, `"pt-BR"`, `"ru"` or `"zh-CN"`. Falls back to English when a record has no name in
+    /// that language.
+    pub locale: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+enum Locale {
+    En,
+    De,
+    Es,
+    Fr,
+    Ja,
+    PtBr,
+    Ru,
+    ZhCn,
+}
+
+impl Locale {
+    fn parse(value: Option<&str>) -> Result<Self> {
+        match value {
+            None | Some("en") => Ok(Self::En),
+            Some("de") => Ok(Self::De),
+            Some("es") => Ok(Self::Es),
+            Some("fr") => Ok(Self::Fr),
+            Some("ja") => Ok(Self::Ja),
+            Some("pt-BR") => Ok(Self::PtBr),
+            Some("ru") => Ok(Self::Ru),
+            Some("zh-CN") => Ok(Self::ZhCn),
+            Some(other) => Err(Error::from_reason(format!(
+                "Unsupported locale '{other}' (expected 'en', 'de', 'es', 'fr', 'ja', 'pt-BR', 'ru' or 'zh-CN')"
+            ))),
+        }
+    }
+
+    fn pick(self, names: &geoip2::Names<'_>) -> Option<String> {
+        let localized = match self {
+            Self::En => names.english,
+            Self::De => names.german,
+            Self::Es => names.spanish,
+            Self::Fr => names.french,
+            Self::Ja => names.japanese,
+            Self::PtBr => names.brazilian_portuguese,
+            Self::Ru => names.russian,
+            Self::ZhCn => names.simplified_chinese,
+        };
+        localized.or(names.english).map(ToOwned::to_owned)
+    }
+}
+
+/// Backing bytes of an open database.
+enum Source {
+    Owned(Vec<u8>),
+    /// The JS `Buffer` itself, kept alive instead of copied.
+    Buffer(Buffer),
+    Mmap(Mmap),
+}
+
+impl AsRef<[u8]> for Source {
+    fn as_ref(&self) -> &[u8] {
+        match self {
+            Self::Owned(v) => v,
+            Self::Buffer(b) => b.as_ref(),
+            Self::Mmap(m) => m,
+        }
+    }
+}
+
 fn parse_ip(ip: &str) -> Result<IpAddr> {
     ip.trim()
         .parse::<IpAddr>()
@@ -47,25 +121,46 @@ fn parse_ip(ip: &str) -> Result<IpAddr> {
 /// Zero-V8-heap MaxMind `.mmdb` reader held in native Rust memory.
 #[napi]
 pub struct GeoIpReader {
-    reader: Reader<Vec<u8>>,
+    reader: Reader<Source>,
+    locale: Locale,
 }
 
 #[napi]
 impl GeoIpReader {
-    /// Open a MaxMind `.mmdb` file from disk into Rust memory.
+    /// Open a MaxMind `.mmdb` file from disk into Rust memory (or memory-mapped with `{ mmap: true }`).
     #[napi(factory, catch_unwind)]
-    pub fn open_file(path: String) -> Result<Self> {
-        let reader = Reader::open_readfile(&path)
-            .map_err(|e| Error::from_reason(format!("Failed to open MMDB file '{path}': {e}")))?;
-        Ok(Self { reader })
+    pub fn open_file(path: String, options: Option<GeoIpOptions>) -> Result<Self> {
+        let locale = Locale::parse(options.as_ref().and_then(|o| o.locale.as_deref()))?;
+        let mmap = options.as_ref().and_then(|o| o.mmap).unwrap_or(false);
+        let source = if mmap {
+            let file = std::fs::File::open(&path).map_err(|e| {
+                Error::from_reason(format!("Failed to open MMDB file '{path}': {e}"))
+            })?;
+            // SAFETY: the mapping is read-only; the documented contract (see `GeoIpOptions.mmap`)
+            // is that the file is not truncated or rewritten while it is open.
+            let map = unsafe { Mmap::map(&file) }.map_err(|e| {
+                Error::from_reason(format!("Failed to map MMDB file '{path}': {e}"))
+            })?;
+            Source::Mmap(map)
+        } else {
+            let bytes = std::fs::read(&path).map_err(|e| {
+                Error::from_reason(format!("Failed to open MMDB file '{path}': {e}"))
+            })?;
+            Source::Owned(bytes)
+        };
+        let reader = Reader::from_source(source)
+            .map_err(|e| Error::from_reason(format!("Invalid MMDB file '{path}': {e}")))?;
+        Ok(Self { reader, locale })
     }
 
-    /// Load a MaxMind `.mmdb` database from a Node `Buffer`.
+    /// Load a MaxMind `.mmdb` database from a Node `Buffer` without copying it. The reader keeps the
+    /// buffer alive; do not modify the buffer afterwards.
     #[napi(factory, catch_unwind)]
-    pub fn from_buffer(buffer: Buffer) -> Result<Self> {
-        let reader = Reader::from_source(buffer.to_vec())
+    pub fn from_buffer(buffer: Buffer, options: Option<GeoIpOptions>) -> Result<Self> {
+        let locale = Locale::parse(options.as_ref().and_then(|o| o.locale.as_deref()))?;
+        let reader = Reader::from_source(Source::Buffer(buffer))
             .map_err(|e| Error::from_reason(format!("Invalid MMDB buffer: {e}")))?;
-        Ok(Self { reader })
+        Ok(Self { reader, locale })
     }
 
     /// Unix timestamp (seconds) when the loaded `.mmdb` database was built.
@@ -104,7 +199,7 @@ impl GeoIpReader {
 
         Ok(Some(CountryLookup {
             iso_code: country.country.iso_code.map(ToOwned::to_owned),
-            name: country.country.names.english.map(ToOwned::to_owned),
+            name: self.locale.pick(&country.country.names),
             continent_code: country.continent.code.map(ToOwned::to_owned),
             is_in_european_union: country.country.is_in_european_union.unwrap_or(false),
         }))
@@ -128,8 +223,8 @@ impl GeoIpReader {
 
         Ok(Some(CityLookup {
             country_iso_code: city.country.iso_code.map(ToOwned::to_owned),
-            country_name: city.country.names.english.map(ToOwned::to_owned),
-            city_name: city.city.names.english.map(ToOwned::to_owned),
+            country_name: self.locale.pick(&city.country.names),
+            city_name: self.locale.pick(&city.city.names),
             postal_code: city.postal.code.map(ToOwned::to_owned),
             latitude: city.location.latitude,
             longitude: city.location.longitude,

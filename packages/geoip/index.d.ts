@@ -29,12 +29,29 @@ export interface GeoIpMetadata {
   ipVersion: number
   nodeCount: number
 }
+export interface GeoIpOptions {
+  /**
+   * `openFile` only: memory-map the file instead of reading it into memory, so the OS shares
+   * and lazily pages it. Replace the database by renaming a new file over the old one; never
+   * truncate or rewrite it in place while it is open (default: false).
+   */
+  mmap?: boolean
+  /**
+   * Language for `countryName` / `cityName` / `name`: `"en"` (default), `"de"`, `"es"`, `"fr"`,
+   * `"ja"`, `"pt-BR"`, `"ru"` or `"zh-CN"`. Falls back to English when a record has no name in
+   * that language.
+   */
+  locale?: string
+}
 /** Zero-V8-heap MaxMind `.mmdb` reader held in native Rust memory. */
 export declare class GeoIpReader {
-  /** Open a MaxMind `.mmdb` file from disk into Rust memory. */
-  static openFile(path: string): GeoIpReader
-  /** Load a MaxMind `.mmdb` database from a Node `Buffer`. */
-  static fromBuffer(buffer: Buffer): GeoIpReader
+  /** Open a MaxMind `.mmdb` file from disk into Rust memory (or memory-mapped with `{ mmap: true }`). */
+  static openFile(path: string, options?: GeoIpOptions | undefined | null): GeoIpReader
+  /**
+   * Load a MaxMind `.mmdb` database from a Node `Buffer` without copying it. The reader keeps the
+   * buffer alive; do not modify the buffer afterwards.
+   */
+  static fromBuffer(buffer: Buffer, options?: GeoIpOptions | undefined | null): GeoIpReader
   /** Unix timestamp (seconds) when the loaded `.mmdb` database was built. */
   get buildEpoch(): number
   /** Full metadata of the loaded `.mmdb` database. */
