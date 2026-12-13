@@ -1,6 +1,6 @@
 {
   "name": "@ferro-js/csv",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Fast, low-memory CSV parser & serializer for Node.js powered by Rust (csv)",
   "main": "index.js",
   "types": "index.d.ts",

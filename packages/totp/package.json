@@ -1,6 +1,6 @@
 {
   "name": "@ferro-js/totp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "RFC 6238 TOTP generator, verifier & otpauth:// URI builder for Node.js powered by Rust",
   "main": "index.js",
   "types": "index.d.ts",

@@ -1,6 +1,6 @@
 {
   "name": "@ferro-js/queue",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "High-throughput, low-RAM Redis job queue & worker engine (BullMQ alternative) powered by Rust + Tokio",
   "main": "index.js",
   "types": "index.d.ts",

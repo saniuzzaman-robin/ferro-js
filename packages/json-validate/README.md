@@ -26,3 +26,10 @@ const schema = new CompiledSchema({
 const result = schema.validateJsonStr('{"name":"Alice","age":30}');
 // => { valid: true, errors: [] }
 ```
+
+## Behaviour changes in 0.3.0
+
+- Format keywords (`email`, `date-time`, ...) are only checked when `validateFormats: true`.
+- Results stop after `maxErrors` errors (default 100); errors carry `keyword` and `schemaPath`.
+- Cyclic objects, objects nested deeper than 128 levels and BigInt values are handled (the first two throw with a `$.path`) instead of crashing the process.
+- New: register local schemas for `$ref`.

@@ -28,3 +28,11 @@ const ics = generateIcs({
 
 const events = parseIcs(ics);
 ```
+
+## Behaviour changes in 0.3.0
+
+- A missing `uid` is now a random UUID and a missing `dtstamp` is "now" (both used to be fixed values).
+- CR, LF and other control characters in `uid`, `url`, `rrule`, `method`, `status` and `prodid` are rejected (they enabled CRLF injection).
+- Parsed events gain `startsTzid`, `endsTzid`, `allDay`, `organizer`, `attendees` and `alarms`; properties of a nested `VALARM` no longer overwrite the `VEVENT`'s.
+- Malformed input (for example non-ASCII bytes inside a date) throws an error instead of aborting the process.
+- New: all-day events (`VALUE=DATE`), `TZID` output, `ATTENDEE`/`ORGANIZER` and `VALARM`.

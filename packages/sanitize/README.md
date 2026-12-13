@@ -21,3 +21,7 @@ const strict = sanitizeHtml('<div><p>hi</p><b>bold</b></div>', {
 });
 // => 'hi<b>bold</b>'
 ```
+
+## Behaviour changes in 0.3.0
+
+- Option combinations that the underlying sanitizer cannot honour (for example allowing the `rel` attribute together with `linkRel`, or adding a tag that is also a cleaned content tag) now throw an error instead of aborting the process.

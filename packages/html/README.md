@@ -19,3 +19,9 @@ const rewritten = rewriteHtml('<a href="/x">link</a>', [
   { selector: 'a', setAttrs: { rel: 'noopener noreferrer' } },
 ]);
 ```
+
+## Behaviour changes in 0.3.0
+
+- `extractText` skips `script`, `style`, `noscript` and `template`, and puts a break between block elements.
+- `og` / `twitter` metadata keep the first value of a repeated tag; all `og:image` values are in the new `ogImages`.
+- Canonical link matching is case-insensitive.

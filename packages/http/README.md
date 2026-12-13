@@ -27,3 +27,15 @@ const batch = await client.requestBatch(
   { concurrency: 32 },
 );
 ```
+
+## Behaviour changes in 0.3.0
+
+- `maxResponseBytes` defaults to 50 MB; `0` means unlimited (it used to be an error).
+- POST/PATCH are no longer retried after a timeout or a 429/502/503/504 unless `retryNonIdempotent: true`; connect failures are still retried. `Retry-After` (seconds) is honoured up to `maxRetryDelayMs` (30s).
+- Headers that differ only by case are merged; true duplicates throw `HTTP_INVALID_HEADER`.
+- `requestJson` returns `data: null` for empty and 204 bodies; a parse failure rejects `HTTP_JSON_PARSE` with `.status`.
+- Error messages contain only `scheme://host/path`, never credentials, query or fragment.
+- Non-UTF-8 header values are decoded as Latin-1 instead of dropped.
+- Bad input rejects (never throws synchronously); `BatchItemResult.code` carries the error code.
+- New: `signal` (AbortSignal), `query`, `proxy`, `ca`, `useSystemCerts`, `restrictToBaseOrigin`, and Buffer bodies for `post`/`put`/`patch`.
+- A very long-lived `AbortSignal` shared by many requests accumulates one small listener per request.

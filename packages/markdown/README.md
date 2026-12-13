@@ -15,3 +15,8 @@ import { renderMarkdown } from '@ferro-js/markdown';
 
 const html = renderMarkdown('# Hello\n\n- [x] Fast\n- [x] Safe <script>alert(1)</script>');
 ```
+
+## Behaviour changes in 0.3.0
+
+- With footnotes enabled, footnote ids are prefixed with `user-content-` (`footnoteIdPrefix`) and `section`, `id` on `li` and `a` survive sanitizing.
+- Only `language-*` classes survive on code blocks.

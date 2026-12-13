@@ -1,6 +1,6 @@
 {
   "name": "@ferro-js/mongo",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "High-throughput, multi-threaded MongoDB client with native Rust BSON decoding for Node.js (mongodb + tokio)",
   "main": "index.js",
   "types": "index.d.ts",
