@@ -1,0 +1,47 @@
+{
+  "name": "@ferro-js/markdown-web",
+  "version": "1.0.0",
+  "description": "GFM Markdown to sanitized HTML renderer for browsers powered by Rust (comrak + ammonia) + WebAssembly",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./pkg/ferro_js_markdown_web.js",
+  "types": "./pkg/ferro_js_markdown_web.d.ts",
+  "exports": {
+    ".": {
+      "types": "./pkg/ferro_js_markdown_web.d.ts",
+      "import": "./pkg/ferro_js_markdown_web.js"
+    },
+    "./wasm": "./pkg/ferro_js_markdown_web_bg.wasm"
+  },
+  "files": [
+    "pkg/*.js",
+    "pkg/*.d.ts",
+    "pkg/*.wasm",
+    "README.md"
+  ],
+  "keywords": [
+    "markdown",
+    "gfm",
+    "marked",
+    "sanitize",
+    "wasm",
+    "webassembly",
+    "browser",
+    "rust",
+    "ferro-js"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "wasm-pack build --target web --out-dir pkg --release",
+    "build:debug": "wasm-pack build --target web --out-dir pkg --dev",
+    "test": "node --test"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/saniuzzaman-robin/ferro-js.git",
+    "directory": "packages/markdown-web"
+  }
+}

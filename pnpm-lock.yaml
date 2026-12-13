@@ -14,9 +14,15 @@ importers:
 
   packages/csv: {}
 
+  packages/csv-web: {}
+
   packages/diff: {}
 
+  packages/diff-web: {}
+
   packages/fuzzy: {}
+
+  packages/fuzzy-web: {}
 
   packages/geoip: {}
 
@@ -30,6 +36,8 @@ importers:
 
   packages/markdown: {}
 
+  packages/markdown-web: {}
+
   packages/mongo: {}
 
   packages/pg: {}
@@ -38,11 +46,15 @@ importers:
 
   packages/qr: {}
 
+  packages/qr-web: {}
+
   packages/queue: {}
 
   packages/redis: {}
 
   packages/sanitize: {}
+
+  packages/sanitize-web: {}
 
   packages/totp: {}
 
@@ -50,9 +62,26 @@ importers:
 
   packages/ws: {}
 
+  packages/ws-client:
+    dependencies:
+      react:
+        specifier: '>= 18'
+        version: 19.3.1
+    devDependencies:
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.3
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+
   packages/xlsx: {}
 
+  packages/xlsx-web: {}
+
   packages/zip: {}
+
+  packages/zip-web: {}
 
 packages:
 
@@ -61,6 +90,31 @@ packages:
     engines: {node: '>= 10'}
     hasBin: true
 
+  '@types/react@19.3.3':
+    resolution: {integrity: sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==}
+
+  csstype@3.2.4:
+    resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
+
+  react@19.3.1:
+    resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
+    engines: {node: '>=0.10.0'}
+
+  typescript@5.9.3:
+    resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
+    engines: {node: '>=14.17'}
+    hasBin: true
+
 snapshots:
 
   '@napi-rs/cli@2.18.4': {}
+
+  '@types/react@19.3.3':
+    dependencies:
+      csstype: 3.2.4
+
+  csstype@3.2.4: {}
+
+  react@19.3.1: {}
+
+  typescript@5.9.3: {}

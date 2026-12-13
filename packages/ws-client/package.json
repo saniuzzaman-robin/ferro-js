@@ -1,0 +1,61 @@
+{
+  "name": "@ferro-js/ws-client",
+  "version": "1.0.0",
+  "description": "Tiny, zero-dependency, typed WebSocket client with auto-reconnect, ticket auth, room subscriptions, and React hooks for @ferro-js/ws",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "websocket",
+    "ws",
+    "ws-client",
+    "socket.io-client",
+    "realtime",
+    "react",
+    "browser",
+    "ferro-js"
+  ],
+  "engines": {
+    "node": ">= 18"
+  },
+  "peerDependencies": {
+    "react": ">= 18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "typescript": "^5.8.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:debug": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/saniuzzaman-robin/ferro-js.git",
+    "directory": "packages/ws-client"
+  }
+}

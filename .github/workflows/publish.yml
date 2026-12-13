@@ -24,8 +24,10 @@ jobs:
     name: Detect unpublished packages
     runs-on: ubuntu-latest
     outputs:
-      packages: ${{ steps.detect.outputs.packages }}
-      has_packages: ${{ steps.detect.outputs.has_packages }}
+      napi_packages: ${{ steps.detect.outputs.napi_packages }}
+      has_napi: ${{ steps.detect.outputs.has_napi }}
+      web_packages: ${{ steps.detect.outputs.web_packages }}
+      has_web: ${{ steps.detect.outputs.has_web }}
     steps:
       - uses: actions/checkout@v7
 
@@ -39,7 +41,8 @@ jobs:
         env:
           MANUAL: ${{ inputs.packages }}
         run: |
-          TO_PUBLISH=()
+          NAPI_PUBLISH=()
+          WEB_PUBLISH=()
 
           if [ -n "$MANUAL" ]; then
             read -r -a CANDIDATES <<< "$MANUAL"
@@ -59,31 +62,32 @@ jobs:
           for pkg in "${CANDIDATES[@]}"; do
             NAME=$(node -p "require(process.argv[1]).name" "./packages/$pkg/package.json")
             VER=$(node -p "require(process.argv[1]).version" "./packages/$pkg/package.json")
+            IS_NAPI=$(node -p "Boolean(require(process.argv[1]).napi)" "./packages/$pkg/package.json")
             if npm view "${NAME}@${VER}" version >/dev/null 2>&1; then
               echo "Skipping ${NAME}@${VER} (already published)"
+            elif [ "$IS_NAPI" = "true" ]; then
+              echo "Queued native ${NAME}@${VER} for build & publish"
+              NAPI_PUBLISH+=("$pkg")
             else
-              echo "Queued ${NAME}@${VER} for build & publish"
-              TO_PUBLISH+=("$pkg")
+              echo "Queued web/client ${NAME}@${VER} for build & publish"
+              WEB_PUBLISH+=("$pkg")
             fi
           done
 
-          LIST="${TO_PUBLISH[*]}"
-          echo "packages=$LIST" >> "$GITHUB_OUTPUT"
-          if [ -n "$LIST" ]; then
-            echo "has_packages=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_packages=false" >> "$GITHUB_OUTPUT"
-          fi
+          NAPI_LIST="${NAPI_PUBLISH[*]}"
+          WEB_LIST="${WEB_PUBLISH[*]}"
+          echo "napi_packages=$NAPI_LIST" >> "$GITHUB_OUTPUT"
+          echo "web_packages=$WEB_LIST" >> "$GITHUB_OUTPUT"
+          [ -n "$NAPI_LIST" ] && echo "has_napi=true" >> "$GITHUB_OUTPUT" || echo "has_napi=false" >> "$GITHUB_OUTPUT"
+          [ -n "$WEB_LIST" ] && echo "has_web=true" >> "$GITHUB_OUTPUT" || echo "has_web=false" >> "$GITHUB_OUTPUT"
 
   build:
     needs: [detect]
-    if: needs.detect.outputs.has_packages == 'true'
+    if: needs.detect.outputs.has_napi == 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
-          # test: native = build and run on the runner, alpine = build and run in a
-          # node:22-alpine container (musl), none = cross-compiled binary the runner can't load.
           - os: macos-latest
             target: aarch64-apple-darwin
             test: native
@@ -111,7 +115,7 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     env:
-      PKGS: ${{ needs.detect.outputs.packages }}
+      PKGS: ${{ needs.detect.outputs.napi_packages }}
       TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
@@ -133,7 +137,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Build changed packages for ${{ matrix.target }}
+      - name: Build changed native packages for ${{ matrix.target }}
         if: matrix.test != 'alpine'
         shell: bash
         run: |
@@ -169,10 +173,10 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish packages to npm
+    name: Publish native packages to npm
     runs-on: ubuntu-latest
     needs: [detect, build]
-    if: needs.detect.outputs.has_packages == 'true' && !inputs.dry_run
+    if: needs.detect.outputs.has_napi == 'true' && !inputs.dry_run
     permissions:
       contents: read
       id-token: write # npm --provenance
@@ -196,10 +200,10 @@ jobs:
           pattern: bindings-*
           merge-multiple: true
 
-      - name: Publish each changed package and its platform sub-packages
+      - name: Publish each changed native package and its platform sub-packages
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          PKGS: ${{ needs.detect.outputs.packages }}
+          PKGS: ${{ needs.detect.outputs.napi_packages }}
         run: |
           for pkg in $PKGS; do
             echo "==> Publishing packages/$pkg"
@@ -237,4 +241,58 @@ jobs:
               done
               npm publish --access public --provenance
             )
+          done
+
+  publish_web:
+    name: Build, test & publish web/client packages to npm
+    runs-on: ubuntu-latest
+    needs: [detect]
+    if: needs.detect.outputs.has_web == 'true'
+    permissions:
+      contents: read
+      id-token: write # npm --provenance
+    env:
+      PKGS: ${{ needs.detect.outputs.web_packages }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          registry-url: 'https://registry.npmjs.org'
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: wasm32
+
+      - name: Install wasm-pack
+        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build and test web/client packages
+        shell: bash
+        run: |
+          for pkg in $PKGS; do
+            echo "==> Building & testing packages/$pkg"
+            pnpm --filter "./packages/$pkg" build
+            pnpm --filter "./packages/$pkg" test
+          done
+
+      - name: Publish web/client packages to npm
+        if: ${{ !inputs.dry_run }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        shell: bash
+        run: |
+          for pkg in $PKGS; do
+            echo "==> Publishing packages/$pkg"
+            (cd "packages/$pkg" && npm publish --access public --provenance)
           done

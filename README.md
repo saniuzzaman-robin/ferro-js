@@ -1,6 +1,6 @@
 # ferro-js
 
-A Cargo + pnpm (`napi-rs`) monorepo of 21 high-performance, low-memory native Node.js libraries powered by Rust, targeting underserved gaps in the npm ecosystem.
+A Cargo + pnpm (`napi-rs` + `wasm-pack` + TypeScript) monorepo of 30 high-performance, low-memory native Node.js and browser WebAssembly libraries powered by Rust, targeting underserved gaps in the npm ecosystem.
 
 ## Packages
 
@@ -27,6 +27,20 @@ A Cargo + pnpm (`napi-rs`) monorepo of 21 high-performance, low-memory native No
 | [`@ferro-js/mongo`](./packages/mongo) | `mongodb` + `tokio` | `mongodb`, `mongoose` | Native Rust BSON/Extended JSON decoding & multi-threaded connection pool |
 | [`@ferro-js/queue`](./packages/queue) | `deadpool-redis` + `tokio` + Lua | `bullmq`, `bee-queue` | Atomic Redis job queue, Tokio worker, auto lock renewal, retries, delayed jobs & 5-field cron |
 | [`@ferro-js/ws`](./packages/ws) | `tokio-tungstenite` + `tokio` + `redis` | `socket.io`, `ws` | RFC 6455 WebSocket server with rooms, metadata, heartbeats, CSWSH protection & Redis Pub/Sub scaling |
+
+## Frontend & WebAssembly Packages
+
+| Package | Runtime | Replaces in Browsers | Key Strengths |
+| :--- | :--- | :--- | :--- |
+| [`@ferro-js/ws-client`](./packages/ws-client) | Pure TS (~2 KB, 0 deps) | `socket.io-client` | Typed `{ event, data }` WS client, ticket auth, backoff reconnect, `resync`, room subscriptions & `/react` hooks |
+| [`@ferro-js/xlsx-web`](./packages/xlsx-web) | Rust → WASM | `xlsx` (SheetJS), `exceljs` | Fast in-browser `.xlsx` read/write (`calamine` + `rust_xlsxwriter`) |
+| [`@ferro-js/csv-web`](./packages/csv-web) | Rust → WASM | `papaparse` | High-speed RFC 4180 CSV parse/stringify with BOM & CRLF support |
+| [`@ferro-js/fuzzy-web`](./packages/fuzzy-web) | Rust → WASM | `fuse.js`, `minisearch` | Instant Helix fuzzy search & persistent `FuzzyIndex` for command palettes |
+| [`@ferro-js/markdown-web`](./packages/markdown-web) | Rust → WASM | `marked` + `DOMPurify` | GFM Markdown → sanitized HTML in one WASM pass (`comrak` + `ammonia`) |
+| [`@ferro-js/sanitize-web`](./packages/sanitize-web) | Rust → WASM | `DOMPurify` | Strict HTML5 XSS sanitizer (`ammonia`) |
+| [`@ferro-js/diff-web`](./packages/diff-web) | Rust → WASM | `diff`, `jsdiff` | Myers/Patience line, word, char, stats & unified diffs (`similar`) |
+| [`@ferro-js/zip-web`](./packages/zip-web) | Rust → WASM | `jszip` | In-browser `.zip` create/extract with Zip-Slip & Zip-Bomb limits |
+| [`@ferro-js/qr-web`](./packages/qr-web) | Rust → WASM | `qrcode`, `jsqr` | Fast QR SVG/PNG generation & PNG/JPEG/WebP QR decoding |
 
 ## Build & Test
 

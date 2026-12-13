@@ -1,0 +1,46 @@
+{
+  "name": "@ferro-js/csv-web",
+  "version": "1.0.0",
+  "description": "High-speed RFC 4180 CSV parser and stringifier for browsers powered by Rust + WebAssembly",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./pkg/ferro_js_csv_web.js",
+  "types": "./pkg/ferro_js_csv_web.d.ts",
+  "exports": {
+    ".": {
+      "types": "./pkg/ferro_js_csv_web.d.ts",
+      "import": "./pkg/ferro_js_csv_web.js"
+    },
+    "./wasm": "./pkg/ferro_js_csv_web_bg.wasm"
+  },
+  "files": [
+    "pkg/*.js",
+    "pkg/*.d.ts",
+    "pkg/*.wasm",
+    "README.md"
+  ],
+  "keywords": [
+    "csv",
+    "parser",
+    "papaparse",
+    "wasm",
+    "webassembly",
+    "browser",
+    "rust",
+    "ferro-js"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "wasm-pack build --target web --out-dir pkg --release",
+    "build:debug": "wasm-pack build --target web --out-dir pkg --dev",
+    "test": "node --test"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/saniuzzaman-robin/ferro-js.git",
+    "directory": "packages/csv-web"
+  }
+}

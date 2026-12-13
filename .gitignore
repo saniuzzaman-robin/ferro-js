@@ -2,6 +2,7 @@ target/
 node_modules/
 *.node
 dist/
+pkg/
 npm/
 .DS_Store
 Cargo.lock
