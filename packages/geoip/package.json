@@ -50,5 +50,9 @@
     "type": "git",
     "url": "https://github.com/saniuzzaman-robin/ferro-js.git",
     "directory": "packages/geoip"
+  },
+  "homepage": "https://github.com/saniuzzaman-robin/ferro-js/tree/main/packages/geoip#readme",
+  "bugs": {
+    "url": "https://github.com/saniuzzaman-robin/ferro-js/issues"
   }
 }

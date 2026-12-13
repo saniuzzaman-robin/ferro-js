@@ -48,5 +48,9 @@
     "type": "git",
     "url": "https://github.com/saniuzzaman-robin/ferro-js.git",
     "directory": "packages/csv"
+  },
+  "homepage": "https://github.com/saniuzzaman-robin/ferro-js/tree/main/packages/csv#readme",
+  "bugs": {
+    "url": "https://github.com/saniuzzaman-robin/ferro-js/issues"
   }
 }
