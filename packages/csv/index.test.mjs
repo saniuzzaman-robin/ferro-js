@@ -70,3 +70,8 @@ test('parseCsv edge cases: empty input, ragged rows, trim and comments', () => {
 test('an unterminated quoted field runs to the end of the input (documented lenient behaviour)', () => {
   assert.deepEqual(parseCsv('a,"b\n1,2'), [['a', 'b\n1,2']]);
 });
+
+test('stringifyCsv accepts rows of different lengths', () => {
+  assert.equal(stringifyCsv([['a', 'b'], ['c']]), 'a,b\nc\n');
+  assert.deepEqual(parseCsv(stringifyCsv([['a', 'b'], ['c']]), { flexible: true }), [['a', 'b'], ['c']]);
+});

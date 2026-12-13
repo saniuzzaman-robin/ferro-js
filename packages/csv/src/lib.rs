@@ -230,6 +230,7 @@ pub fn stringify_csv(
         .delimiter(delimiter)
         .quote(quote)
         .terminator(terminator)
+        .flexible(true)
         .from_writer(buf);
 
     if formula_safe {
