@@ -77,3 +77,30 @@ test('zipFilesAsync / unzipFilesAsync round-trip and reject unsafe input', async
   await assert.rejects(zipFilesAsync([{ name: '../x', data: Buffer.from('x') }]), /Zip Slip blocked/);
   await assert.rejects(unzipFilesAsync(Buffer.from('nope')), /Invalid zip archive/);
 });
+
+test('an empty archive round-trips and maxFiles is enforced', () => {
+  assert.deepEqual(unzipFiles(zipFiles([])), []);
+  const many = zipFiles([1, 2, 3].map((i) => ({ name: `f${i}.txt`, data: Buffer.from(String(i)) })));
+  assert.equal(unzipFiles(many, { maxFiles: 3 }).length, 3);
+  assert.throws(() => unzipFiles(many, { maxFiles: 2 }), /./);
+});
+
+test('corrupted and truncated archives are rejected cleanly', () => {
+  const good = zipFiles([{ name: 'a.txt', data: Buffer.from('hello world'.repeat(50)) }]);
+  assert.throws(() => unzipFiles(Buffer.from('definitely not a zip')), /./);
+  assert.throws(() => listZip(good.subarray(0, good.length - 10)), /./);
+  const flipped = Buffer.from(good);
+  flipped[40] ^= 0xff; // inside the compressed data
+  assert.throws(() => unzipFiles(flipped), /./);
+});
+
+test('stored (level 0) and compressed entries both round-trip; empty files and unicode names work', () => {
+  const entries = [
+    { name: 'empty.txt', data: Buffer.alloc(0) },
+    { name: 'ünï/✓.txt', data: Buffer.from('payload') },
+  ];
+  for (const level of [0, 9]) {
+    const out = unzipFiles(zipFiles(entries, { level }));
+    assert.deepEqual(out.map((e) => [e.name, e.data.toString()]), [['empty.txt', ''], ['ünï/✓.txt', 'payload']]);
+  }
+});

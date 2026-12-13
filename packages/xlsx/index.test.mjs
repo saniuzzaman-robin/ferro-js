@@ -76,3 +76,26 @@ test('readXlsxAsync / writeXlsxAsync match the sync versions and reject on bad i
   await assert.rejects(readXlsxAsync(Buffer.from('nope')), /Failed to open xlsx/);
   await assert.rejects(writeXlsxAsync([{ name: 'x'.repeat(40), rows: [] }]), /Invalid sheet name/);
 });
+
+test('multi-sheet workbooks keep sheet order, names and mixed cell types', () => {
+  const sheets = [
+    { name: 'First', rows: [['text', 1, 2.5, true, null]] },
+    { name: 'Empty', rows: [] },
+    { name: 'Third', rows: [['ünï ✓'], ['b']] },
+  ];
+  const buf = writeXlsx(sheets);
+  assert.deepEqual(getSheetNames(buf), ['First', 'Empty', 'Third']);
+  const read = readXlsx(buf);
+  assert.deepEqual(read.map((s) => s.name), ['First', 'Empty', 'Third']);
+  assert.deepEqual(read[0].rows[0].slice(0, 4), ['text', 1, 2.5, true]);
+  assert.deepEqual(read[1].rows, []);
+  assert.deepEqual(read[2].rows, [['ünï ✓'], ['b']]);
+});
+
+test('readXlsxSheet rejects an unknown sheet and writeXlsx rejects invalid sheet names', () => {
+  const buf = writeXlsx([{ name: 'Only', rows: [['x']] }]);
+  assert.deepEqual(readXlsxSheet(buf, 'Only').rows, [['x']]);
+  assert.throws(() => readXlsxSheet(buf, 'Missing'), /./);
+  assert.throws(() => writeXlsx([{ name: 'a'.repeat(32), rows: [] }]), /./);
+  assert.throws(() => writeXlsx([{ name: 'bad/name', rows: [] }]), /./);
+});

@@ -798,3 +798,44 @@ test('enqueueJob reports duplicates; enqueueBatchJobs reports partial failure; d
     assert.deepEqual(await r.raw('KEYS', r.key('bulk', 'job:*')), [], 'no orphaned job hashes remain');
   });
 });
+
+test('two workers on one queue never process the same job twice', async (t) => {
+  await withRedis(t, async (r) => {
+    const q = r.queue('shared');
+    const seen = new Map(); // job id -> [worker label, ...]
+    const handler = (label) => async (job) => {
+      seen.set(job.id, [...(seen.get(job.id) ?? []), label]);
+      await sleep(5);
+    };
+    r.worker('shared', handler('a'), { concurrency: 4 });
+    r.worker('shared', handler('b'), { concurrency: 4 });
+
+    const total = 200;
+    const ids = await q.enqueueBatch(Array.from({ length: total }, (_, i) => ({ name: 'n', data: { i } })));
+    await waitFor(async () => seen.size === total && (await q.getCounts()).active === 0, 15000);
+
+    assert.equal(seen.size, total);
+    for (const id of ids) assert.equal(seen.get(id)?.length, 1, `job ${id} ran once`);
+    const byWorker = [...seen.values()].flat();
+    assert.ok(byWorker.includes('a') && byWorker.includes('b'), 'both workers took part');
+  });
+});
+
+test('a job held by a stuck worker is recovered and finished by the other worker (stall recovery)', async (t) => {
+  await withRedis(t, async (r) => {
+    const q = r.queue('crash');
+    const doneBy = [];
+    const events = [];
+    // Worker A claims the job and never finishes (as if its process froze).
+    r.worker('crash', async () => new Promise(() => {}), { concurrency: 1, lockDurationMs: 1000 });
+    const id = await q.enqueue('job', {}, { attempts: 3 });
+    await waitFor(async () => (await q.getCounts()).active === 1);
+
+    // Worker B only starts now; the lock of A's job expires, so B's stall sweep takes it over.
+    r.worker('crash', async (job) => { doneBy.push(job.id); }, { concurrency: 1, lockDurationMs: 1000, onEvent: (e) => events.push(e) });
+    await r.raw('ZADD', r.key('crash', 'active'), '1', id);
+    await waitFor(() => doneBy.includes(id), 10000);
+    assert.ok(events.some((e) => e.type === 'stalled' && e.jobId === id));
+    assert.ok(events.some((e) => e.type === 'completed' && e.jobId === id));
+  });
+});

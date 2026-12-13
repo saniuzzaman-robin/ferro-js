@@ -314,3 +314,41 @@ test('requestBatch reports per-item error codes', async () => {
 test('ca and useSystemCerts validate their input', () => {
   assert.throws(() => new HttpClient({ ca: 'not a pem' }), /Invalid `ca`|no PEM certificates/);
 });
+
+test('timeouts: client default, per-request override, and per-item batch timeouts', async () => {
+  await withServer(
+    (req, res) => {
+      if (req.url === '/hang') return; // never answers
+      res.writeHead(200).end('ok');
+    },
+    async (baseUrl) => {
+      const client = new HttpClient({ baseUrl, timeoutMs: 150 });
+      const started = Date.now();
+      await assert.rejects(client.get('/hang'), (e) => e.code === 'HTTP_TIMEOUT');
+      assert.ok(Date.now() - started < 3000, 'the default timeout applied');
+
+      const patient = new HttpClient({ baseUrl, timeoutMs: 30000 });
+      await assert.rejects(patient.request({ url: '/hang', timeoutMs: 100 }), (e) => e.code === 'HTTP_TIMEOUT');
+
+      const results = await client.requestBatch([{ url: '/ok' }, { url: '/hang' }, { url: '/ok' }]);
+      assert.deepEqual(results.map((r) => r.response?.status ?? r.code), [200, 'HTTP_TIMEOUT', 200]);
+    },
+  );
+});
+
+test('redirects are followed by default and returned as-is with followRedirects: false', async () => {
+  await withServer(
+    (req, res) => {
+      if (req.url === '/old') return res.writeHead(302, { location: '/new' }).end();
+      if (req.url === '/new') return res.writeHead(200).end('arrived');
+      res.writeHead(404).end();
+    },
+    async (baseUrl) => {
+      const followed = await new HttpClient({ baseUrl }).get('/old');
+      assert.equal(followed.status, 200);
+      const raw = await new HttpClient({ baseUrl, followRedirects: false }).get('/old');
+      assert.equal(raw.status, 302);
+      assert.equal(raw.headers.location ?? raw.headers.Location, '/new');
+    },
+  );
+});

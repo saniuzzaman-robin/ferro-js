@@ -48,3 +48,25 @@ test('parseCsvAsync / parseCsvRecordsAsync match the sync versions and reject on
   await assert.rejects(parseCsvRecordsAsync('x,x\n1,2'), /Duplicate CSV header/);
   await assert.rejects(parseCsvAsync('a,b', { delimiter: 'ab' }), /single ASCII/);
 });
+
+test('quoted fields round-trip delimiters, quotes and line breaks', () => {
+  const rows = [
+    ['a,b', 'say "hi"', 'line1\nline2'],
+    ['', ' padded ', 'ünï©ode ✓'],
+  ];
+  assert.deepEqual(parseCsv(stringifyCsv(rows)), rows);
+  assert.deepEqual(parseCsv(stringifyCsv(rows, { delimiter: ';' }), { delimiter: ';' }), rows);
+});
+
+test('parseCsv edge cases: empty input, ragged rows, trim and comments', () => {
+  assert.deepEqual(parseCsv(''), []);
+  assert.throws(() => parseCsv('a,b\n1\n'), /./);
+  assert.deepEqual(parseCsv('a,b\n1\n', { flexible: true }), [['a', 'b'], ['1']]);
+  assert.deepEqual(parseCsv(' a , b \n', { trim: true }), [['a', 'b']]);
+  assert.deepEqual(parseCsv('# note\na,b\n', { comment: '#' }), [['a', 'b']]);
+  assert.deepEqual(parseCsv(Buffer.from('x,y\r\n1,2\r\n')), [['x', 'y'], ['1', '2']]);
+});
+
+test('an unterminated quoted field runs to the end of the input (documented lenient behaviour)', () => {
+  assert.deepEqual(parseCsv('a,"b\n1,2'), [['a', 'b\n1,2']]);
+});
