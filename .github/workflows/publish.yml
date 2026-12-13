@@ -94,10 +94,12 @@ jobs:
           - os: macos-latest
             target: x86_64-apple-darwin
             test: none
-          - os: ubuntu-latest
+          # gnu binaries link the runner's glibc, so build on an old runner: consumers on
+          # Debian bookworm (glibc 2.36) must be able to load them. See MAX_GLIBC below.
+          - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             test: native
-          - os: ubuntu-24.04-arm
+          - os: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
             test: native
           - os: ubuntu-latest
@@ -117,6 +119,8 @@ jobs:
     env:
       PKGS: ${{ needs.detect.outputs.napi_packages }}
       TARGET: ${{ matrix.target }}
+      # Highest glibc symbol version a gnu binary may require (Ubuntu 22.04 ships 2.35).
+      MAX_GLIBC: '2.35'
     steps:
       - uses: actions/checkout@v7
 
@@ -144,6 +148,19 @@ jobs:
           for pkg in $PKGS; do
             echo "==> Building $pkg ($TARGET)"
             (cd "packages/$pkg" && npx napi build --platform --release --target "$TARGET")
+          done
+
+      - name: Check glibc requirement of gnu binaries
+        if: endsWith(matrix.target, '-linux-gnu')
+        shell: bash
+        run: |
+          for node_file in packages/*/*.node; do
+            required=$(objdump -T "$node_file" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -n 1)
+            echo "$node_file requires glibc ${required:-none}"
+            if [ -n "$required" ] && [ "$(printf '%s\n%s\n' "$required" "$MAX_GLIBC" | sort -V | tail -n 1)" != "$MAX_GLIBC" ]; then
+              echo "::error file=$node_file::requires glibc $required, above the allowed $MAX_GLIBC"
+              exit 1
+            fi
           done
 
       - name: Test native binaries
