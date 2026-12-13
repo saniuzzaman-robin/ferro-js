@@ -22,8 +22,9 @@ use napi::threadsafe_function::ThreadSafeCallContext;
 use napi_derive::napi;
 use report::{ErrorFn, Reporter};
 use serde::Serialize;
-use tokio::net::TcpListener;
-use tokio::sync::{mpsc, watch, Mutex, Semaphore};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{mpsc, watch, Mutex, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
@@ -52,6 +53,10 @@ const BUS_QUEUE: usize = 4096;
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 /// How long `close()` lets connections finish their close handshake before aborting them.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
+/// How long a rejected (over `maxConnections`) client gets to read the `503` before it is cut off.
+const BUSY_DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
+/// Rejections draining at once; beyond this a rejected socket is dropped without a response.
+const MAX_BUSY_DRAINS: usize = 64;
 const BUSY_RESPONSE: &[u8] =
     b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
 
@@ -206,6 +211,7 @@ async fn accept_loop(
         return;
     };
     let slots = Arc::new(Semaphore::new(max_connections));
+    let busy_drains = Arc::new(Semaphore::new(MAX_BUSY_DRAINS));
     let mut connections: JoinSet<()> = JoinSet::new();
 
     loop {
@@ -219,7 +225,9 @@ async fn accept_loop(
                     // The slot is taken here, before any handshake work, and released only when
                     // the connection task ends.
                     let Ok(permit) = slots.clone().try_acquire_owned() else {
-                        let _ = stream.try_write(BUSY_RESPONSE);
+                        if let Ok(drain) = busy_drains.clone().try_acquire_owned() {
+                            connections.spawn(reject_busy(stream, drain));
+                        }
                         continue;
                     };
                     connections.spawn(conn::serve(stream, peer, ctx.clone(), permit, shutdown.clone()));
@@ -246,6 +254,21 @@ async fn accept_loop(
     .await;
     connections.abort_all();
     while connections.join_next().await.is_some() {}
+}
+
+/// Answer a connection that is over `maxConnections` with `503`, then let the client finish.
+/// Closing a socket that still has unread request bytes makes the OS reset the connection, and
+/// the reset can discard the `503` before the client reads it. So send the response, close our
+/// write side, and read what the client already sent until it closes or the timeout passes.
+async fn reject_busy(mut stream: TcpStream, _drain: OwnedSemaphorePermit) {
+    let _ = tokio::time::timeout(BUSY_DRAIN_TIMEOUT, async {
+        if stream.write_all(BUSY_RESPONSE).await.is_err() || stream.shutdown().await.is_err() {
+            return;
+        }
+        let mut sink = [0u8; 1024];
+        while matches!(stream.read(&mut sink).await, Ok(n) if n > 0) {}
+    })
+    .await;
 }
 
 /// High-throughput, low-RAM RFC 6455 WebSocket server with rooms, heartbeats,

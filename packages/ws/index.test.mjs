@@ -830,8 +830,7 @@ test('WsServer reports and counts bus messages it cannot publish', async () => {
   try {
     assert.equal(ws.droppedBusMessages(), 0);
     ws.emitToRoom('room', 'evt', { a: 1 });
-    await waitFor(() => ws.droppedBusMessages() >= 1, 8000);
-    assert.ok(errors.some((e) => e.code === 'WS_BUS_PUBLISH_FAILED'));
+    await waitFor(() => ws.droppedBusMessages() >= 1 && errors.some((e) => e.code === 'WS_BUS_PUBLISH_FAILED'), 8000);
     assert.ok(errors.every((e) => e instanceof Error));
   } finally {
     await ws.close();
