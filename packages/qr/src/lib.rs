@@ -137,13 +137,22 @@ pub fn decode_qr(buffer: Buffer) -> Result<Vec<String>> {
     let grids = prepared.detect_grids();
 
     let mut decoded = Vec::with_capacity(grids.len());
+    let mut first_error = None;
     for grid in grids {
-        if let Ok((_meta, content)) = grid.decode() {
-            decoded.push(content);
+        match grid.decode() {
+            Ok((_meta, content)) => decoded.push(content),
+            Err(e) => {
+                first_error.get_or_insert(e);
+            }
         }
     }
 
-    Ok(decoded)
+    match first_error {
+        Some(e) if decoded.is_empty() => Err(Error::from_reason(format!(
+            "Detected a QR code but failed to decode it: {e}"
+        ))),
+        _ => Ok(decoded),
+    }
 }
 
 /// Async twin of `decodeQr`: decodes the image on the libuv thread pool.

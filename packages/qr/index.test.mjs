@@ -33,3 +33,8 @@ test('decodeQrAsync matches decodeQr and rejects non-images', async () => {
   assert.deepEqual(await decodeQrAsync(png), ['https://example.com/async']);
   await assert.rejects(decodeQrAsync(Buffer.from('not an image')), /Failed to (identify|decode)/);
 });
+
+test('decodeQr returns [] for an image without codes', () => {
+  const blank = generateQrPng('x', { size: 64, darkColor: '#ffffff', lightColor: '#ffffff' });
+  assert.deepEqual(decodeQr(blank), []);
+});
