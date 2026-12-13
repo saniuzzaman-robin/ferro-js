@@ -67,7 +67,9 @@ fn key_string(key: &Value) -> String {
 fn convert(env: &Env, value: Value, binary: bool) -> Result<JsUnknown> {
     Ok(match value {
         Value::Nil => env.get_null()?.into_unknown(),
-        Value::Int(i) if i.abs() <= MAX_SAFE_INTEGER => env.create_double(i as f64)?.into_unknown(),
+        Value::Int(i) if i.unsigned_abs() <= MAX_SAFE_INTEGER as u64 => {
+            env.create_double(i as f64)?.into_unknown()
+        }
         Value::Int(i) => env.create_bigint_from_i64(i)?.into_unknown()?,
         Value::BulkString(bytes) if binary => env
             .create_buffer_with_data(bytes)?

@@ -95,7 +95,7 @@ fn native(env: &Env, value: Bson) -> Result<JsUnknown> {
         Bson::Boolean(b) => env.get_boolean(b)?.into_unknown(),
         Bson::Null | Bson::Undefined => env.get_null()?.into_unknown(),
         Bson::Int32(i) => env.create_int32(i)?.into_unknown(),
-        Bson::Int64(i) if i.abs() <= MAX_SAFE_INTEGER => {
+        Bson::Int64(i) if i.unsigned_abs() <= MAX_SAFE_INTEGER as u64 => {
             env.create_double(i as f64)?.into_unknown()
         }
         Bson::Int64(i) => env.create_bigint_from_i64(i)?.into_unknown()?,
