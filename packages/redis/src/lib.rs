@@ -28,6 +28,9 @@ const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 10_000;
 const DEFAULT_RESPONSE_TIMEOUT_MS: u64 = 30_000;
 const DEFAULT_POOL_TIMEOUT_MS: u64 = 30_000;
 const DEFAULT_SCAN_COUNT: u32 = 100;
+/// A pooled connection used within this window is handed out without a `PING` health check; a
+/// connection that fails with `REDIS_CONNECTION` is dropped from the pool instead (see `run!`).
+const HEALTH_CHECK_IDLE_AFTER: Duration = Duration::from_secs(1);
 
 /// Fixed-window limiter. `TTL < 0` also (re)arms the expiry, so a key that lost its TTL (crash
 /// between INCR and EXPIRE, or a manual PERSIST) cannot stay blocked forever.
@@ -225,8 +228,11 @@ impl managed::Manager for Manager {
     async fn recycle(
         &self,
         conn: &mut MultiplexedConnection,
-        _: &Metrics,
+        metrics: &Metrics,
     ) -> RecycleResult<RedisError> {
+        if metrics.last_used() < HEALTH_CHECK_IDLE_AFTER {
+            return Ok(());
+        }
         let pong: String = redis::cmd("PING")
             .query_async(conn)
             .await
@@ -243,12 +249,22 @@ type Pool = managed::Pool<Manager>;
 
 macro_rules! run {
     ($self:ident, $conn:ident => $body:expr) => {{
-        let result: RedisResult<_> = async {
-            let mut obj = $self.conn().await?;
-            let $conn: &mut MultiplexedConnection = &mut obj;
-            $body
-        }
-        .await;
+        let result: RedisResult<_> = match $self.conn().await {
+            Err(e) => Err(e),
+            Ok(mut obj) => {
+                let result: RedisResult<_> = async {
+                    let $conn: &mut MultiplexedConnection = &mut obj;
+                    $body
+                }
+                .await;
+                // A dead connection must not go back into the pool: it is no longer PINGed on
+                // every checkout.
+                if result.as_ref().is_err_and(|e| e.code == "REDIS_CONNECTION") {
+                    drop(managed::Object::take(obj));
+                }
+                result
+            }
+        };
         Ok(Outcome::from(result))
     }};
 }
