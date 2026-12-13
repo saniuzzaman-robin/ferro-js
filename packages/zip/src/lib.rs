@@ -5,7 +5,7 @@ use ferro_core::BlockingTask;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
+use zip::{CompressionMethod, DateTime, System, ZipArchive, ZipWriter};
 
 /// Default safety limit: 100 MB total uncompressed output to protect against Zip Bombs.
 const DEFAULT_MAX_TOTAL_BYTES: u64 = 100 * 1024 * 1024;
@@ -171,7 +171,9 @@ pub fn zip_files(entries: Vec<ZipEntry>, options: Option<ZipOptions>) -> Result<
                 opts = opts.last_modified_time(parse_mtime(&entry.name, mtime)?);
             }
             if let Some(mode) = entry.mode {
-                opts = opts.unix_permissions(mode);
+                // On Windows the zip crate defaults to the DOS host system, which ignores the Unix
+                // mode bits; mark the entry as Unix so the mode survives on every platform.
+                opts = opts.unix_permissions(mode).system(System::Unix);
             }
             writer
                 .start_file(&entry.name, opts)
