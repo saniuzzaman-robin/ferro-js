@@ -272,6 +272,8 @@ test('query option, Buffer bodies and validation errors reject instead of throwi
       const client = new HttpClient({ baseUrl });
       const q = await client.request({ url: '/q?existing=1', query: { b: 'x y', a: '1' } });
       assert.equal(q.headers['x-url'], '/q?existing=1&a=1&b=x+y');
+      const empty = await client.request({ url: '/e', query: {} });
+      assert.equal(empty.headers['x-url'], '/e');
       const bytes = Buffer.from([0xff, 0x00, 0xfe]);
       for (const method of ['post', 'put', 'patch']) {
         const res = await client[method]('/bin', bytes);

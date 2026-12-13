@@ -281,7 +281,7 @@ fn resolve_url(
             }
         }
     }
-    if let Some(query) = query {
+    if let Some(query) = query.filter(|q| !q.is_empty()) {
         let mut pairs = resolved.query_pairs_mut();
         // Sorted so identical input always produces the identical URL.
         let mut entries: Vec<_> = query.iter().collect();
