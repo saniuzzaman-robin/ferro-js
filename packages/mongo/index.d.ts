@@ -123,8 +123,9 @@ export declare class MongoClient {
   /**
    * Run `callback(session)` inside a transaction: committed when the returned promise resolves
    * (the commit is retried when its outcome is unknown), aborted when it rejects or throws (the
-   * error is re-thrown). Unlike the Node driver's helper, the callback is not re-run
-   * automatically on `TransientTransactionError`; check `error.errorLabels` and retry yourself.
+   * error is re-thrown). Like the official drivers' helper, the callback is re-run on a
+   * `TransientTransactionError` (also when the commit fails with one) for up to 120 seconds, so
+   * it must be safe to run more than once.
    */
   withTransaction(callback: (session: MongoSession) => Promise<any> | any): Promise<any>
   /**

@@ -109,7 +109,7 @@ await mongo.withTransaction(async (session) => {
 });   // commits when the callback resolves, aborts and re-throws when it rejects
 ```
 
-`withTransaction` does not re-run the callback on a `TransientTransactionError`; catch it and check `err.errorLabels` if you want to retry. For manual control use `startSession()` with `startTransaction()`, `commitTransaction()` and `abortTransaction()`. Cursors (`findCursor`) are not available on session-bound collections.
+`withTransaction` re-runs the callback when it (or the commit) fails with a `TransientTransactionError`, for up to 120 seconds, like the official drivers, so the callback must be safe to run more than once. When it finally rejects, the error keeps its `.code` and `.errorLabels`. For manual control use `startSession()` with `startTransaction()`, `commitTransaction()` and `abortTransaction()`. Cursors (`findCursor`) are not available on session-bound collections.
 
 ### Errors
 
@@ -246,8 +246,9 @@ export declare class MongoClient {
   /**
    * Run `callback(session)` inside a transaction: committed when the returned promise resolves
    * (the commit is retried when its outcome is unknown), aborted when it rejects or throws (the
-   * error is re-thrown). Unlike the Node driver's helper, the callback is not re-run
-   * automatically on `TransientTransactionError`; check `error.errorLabels` and retry yourself.
+   * error is re-thrown). Like the official drivers' helper, the callback is re-run on a
+   * `TransientTransactionError` (also when the commit fails with one) for up to 120 seconds, so
+   * it must be safe to run more than once.
    */
   withTransaction(callback: (session: MongoSession) => Promise<any> | any): Promise<any>
   /**
@@ -322,7 +323,7 @@ export declare class MongoCursor {
 - `insertMany` returns `{ insertedCount, insertedIds }` instead of a number.
 - `updateOne`/`updateMany` accept `{ upsert, arrayFilters }` and pipeline updates and return `upsertedId`; `findOne` takes `{ sort, projection, skip }`; `find`/`aggregate` take `batchSize` and `maxTimeMs`.
 - New: `collection()`, `findCursor`, `replaceOne`, `findOneAndUpdate`/`findOneAndDelete`, `bulkWrite` (MongoDB 8.0+; older servers reject with `MONGO_UNSUPPORTED_SERVER`), `createIndex`/`listIndexes`, `startSession`/`withTransaction`, `close()`, and the connect options `minPoolSize`, `connectTimeoutMs`, `serverSelectionTimeoutMs`.
-- `withTransaction` commits when the callback resolves and aborts when it rejects; it does not re-run the callback on `TransientTransactionError` (check `errorLabels`). `findCursor` is not available on session-bound collections.
+- `withTransaction` commits when the callback resolves and aborts when it rejects; it re-runs the callback on `TransientTransactionError` for up to 120 seconds. `findCursor` is not available on session-bound collections.
 - `close()` shuts down immediately; `close({ waitForResources: true })` waits for live sessions and cursors.
 
 ## License

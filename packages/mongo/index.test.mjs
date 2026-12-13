@@ -295,6 +295,46 @@ test('transactions: withTransaction commits, aborts and re-throws; manual sessio
     }
   }));
 
+test('withTransaction re-runs the callback on a TransientTransactionError and keeps error code and labels', live, () =>
+  withClient({ resultFormat: 'native' }, async (client) => {
+    const accounts = client.collection(DB, 'accounts');
+    try {
+      await accounts.insertMany([{ _id: 'fixed', name: 'a', balance: 100 }]);
+      // A competing transaction holds a write lock on the document, so the first attempt hits a
+      // WriteConflict (labelled TransientTransactionError); it commits before the second attempt.
+      const other = await client.startSession();
+      await other.startTransaction();
+      await other.collection(DB, 'accounts').updateOne({ name: 'a' }, { $set: { balance: 1 } });
+      let calls = 0;
+      const result = await client.withTransaction(async (session) => {
+        calls += 1;
+        try {
+          await session.collection(DB, 'accounts').updateOne({ name: 'a' }, { $inc: { balance: 10 } });
+        } catch (err) {
+          assert.match(String(err.errorLabels), /TransientTransactionError/);
+          await other.commitTransaction();
+          throw err;
+        }
+        return calls;
+      });
+      assert.equal(result, 2);
+      assert.equal((await accounts.findOne({ name: 'a' })).balance, 11);
+
+      // Non-transient failures are not retried and keep `.code`.
+      calls = 0;
+      await assert.rejects(
+        client.withTransaction(async (session) => {
+          calls += 1;
+          await session.collection(DB, 'accounts').insertOne({ _id: 'fixed' });
+        }),
+        (e) => e.code === 11000 && /duplicate key/i.test(e.message),
+      );
+      assert.equal(calls, 1);
+    } finally {
+      await accounts.deleteMany({});
+    }
+  }));
+
 test('withTransaction survives sync throws, non-promise returns and unserializable results; close() never blocks on live sessions', live, async () => {
   const client = await MongoClient.connect(url, { serverSelectionTimeoutMs: 5000 });
   await assert.rejects(client.withTransaction(() => { throw new Error('sync boom'); }), (e) => e.message === 'sync boom');

@@ -3,13 +3,13 @@ mod error;
 mod ops;
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ferro_core::{ExtendedJson, Json, Outcome};
 use futures::lock::Mutex;
 use futures::TryStreamExt;
 use mongodb::bson::{doc, Bson, Document};
-use mongodb::error::UNKNOWN_TRANSACTION_COMMIT_RESULT;
+use mongodb::error::{TRANSIENT_TRANSACTION_ERROR, UNKNOWN_TRANSACTION_COMMIT_RESULT};
 use mongodb::options::ClientOptions;
 use mongodb::{Client, Cursor};
 use napi::bindgen_prelude::*;
@@ -27,6 +27,9 @@ use crate::ops::{
 
 /// Give up retrying an unknown commit result after this many attempts.
 const MAX_COMMIT_ATTEMPTS: u32 = 5;
+/// `withTransaction` re-runs the callback on `TransientTransactionError` for at most this long
+/// (the same 120 s the official drivers use).
+const TRANSACTION_RETRY_WINDOW: Duration = Duration::from_secs(120);
 
 #[napi(object)]
 pub struct MongoConnectOptions {
@@ -307,8 +310,9 @@ impl MongoClient {
 
     /// Run `callback(session)` inside a transaction: committed when the returned promise resolves
     /// (the commit is retried when its outcome is unknown), aborted when it rejects or throws (the
-    /// error is re-thrown). Unlike the Node driver's helper, the callback is not re-run
-    /// automatically on `TransientTransactionError`; check `error.errorLabels` and retry yourself.
+    /// error is re-thrown). Like the official drivers' helper, the callback is re-run on a
+    /// `TransientTransactionError` (also when the commit fails with one) for up to 120 seconds, so
+    /// it must be safe to run more than once.
     #[napi(catch_unwind, ts_return_type = "Promise<any>")]
     pub fn with_transaction(
         &self,
@@ -318,7 +322,9 @@ impl MongoClient {
         // An async wrapper turns synchronous throws and non-promise returns into a promise, so a
         // misbehaving callback can never reach the threadsafe-function fatal-error path.
         let wrapper_factory: JsFunction = env
-            .run_script("((fn) => async (session) => fn(session))")
+            .run_script(
+                "((fn) => async (session) => { try { return { ok: true, value: await fn(session) }; } catch (err) { const l = err && err.errorLabels; return { ok: false, message: err && err.message !== undefined ? String(err.message) : String(err), code: err && err.code, labels: Array.isArray(l) ? l.join(',') : String(l ?? '') }; } })",
+            )
             .map_err(|e| Error::from_reason(format!("Failed to wrap transaction callback: {e}")))?;
         let wrapped: JsFunction = wrapper_factory.call(None, &[callback])?.try_into()?;
         let callback: ThreadsafeFunction<MongoSession, ErrorStrategy::Fatal> =
@@ -341,50 +347,128 @@ impl MongoClient {
     }
 }
 
+/// What the JS wrapper around the user's callback reports (see `with_transaction`).
+struct CallbackFailure {
+    message: String,
+    code: Option<CodedErrorCode>,
+    labels: String,
+    transient: bool,
+}
+
+enum CodedErrorCode {
+    Text(String),
+    Number(i64),
+}
+
+impl CallbackFailure {
+    fn from_wrapper(obj: &serde_json::Map<String, serde_json::Value>) -> Self {
+        let labels = obj
+            .get("labels")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        Self {
+            message: obj
+                .get("message")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("Transaction callback failed")
+                .to_owned(),
+            code: match obj.get("code") {
+                Some(serde_json::Value::String(s)) => Some(CodedErrorCode::Text(s.clone())),
+                Some(serde_json::Value::Number(n)) => n.as_i64().map(CodedErrorCode::Number),
+                _ => None,
+            },
+            labels: labels.to_owned(),
+            transient: labels.split(',').any(|l| l == TRANSIENT_TRANSACTION_ERROR),
+        }
+    }
+
+    /// Re-create the callback's error for the caller: message, `.code` and `.errorLabels` survive.
+    fn into_error(self) -> ferro_core::CodedError {
+        let err = match self.code {
+            Some(CodedErrorCode::Number(n)) => ferro_core::CodedError::numeric(n, self.message),
+            Some(CodedErrorCode::Text(c)) => ferro_core::CodedError::new(c, self.message),
+            None => ferro_core::CodedError::new("GenericFailure", self.message),
+        };
+        if self.labels.is_empty() {
+            err
+        } else {
+            err.with_prop("errorLabels", self.labels)
+        }
+    }
+}
+
 async fn run_transaction(
     client: Client,
     format: ResultFormat,
     callback: ThreadsafeFunction<MongoSession, ErrorStrategy::Fatal>,
 ) -> Result<Outcome<Json>> {
     let started = async {
-        let mut session = client
+        client
             .start_session()
             .await
-            .map_err(|e| mongo_error("MongoDB startSession failed", &e))?;
-        session
-            .start_transaction()
-            .await
-            .map_err(|e| mongo_error("MongoDB startTransaction failed", &e))?;
-        Ok::<_, ferro_core::CodedError>(Arc::new(Mutex::new(session)))
+            .map(|session| Arc::new(Mutex::new(session)))
+            .map_err(|e| mongo_error("MongoDB startSession failed", &e))
     }
     .await;
     let shared = match started {
         Ok(s) => s,
         Err(e) => return Ok(Outcome::Err(e)),
     };
+    let retry_until = Instant::now() + TRANSACTION_RETRY_WINDOW;
 
-    let handle = MongoSession {
-        inner: shared.clone(),
-        client,
-        format,
-    };
-    let outcome: Result<Json> = async {
-        let promise: Promise<Json> = callback.call_async(handle).await?;
-        promise.await
-    }
-    .await;
+    // One pass per attempt; a `TransientTransactionError` (from the callback or the commit) starts
+    // the next one while the retry window is open.
+    loop {
+        if let Err(e) = shared.lock().await.start_transaction().await {
+            return Ok(Outcome::Err(mongo_error(
+                "MongoDB startTransaction failed",
+                &e,
+            )));
+        }
+        let handle = MongoSession {
+            inner: shared.clone(),
+            client: client.clone(),
+            format,
+        };
+        let outcome: Result<Json> = async {
+            let promise: Promise<Json> = callback.call_async(handle).await?;
+            promise.await
+        }
+        .await;
 
-    match outcome {
-        Ok(value) => {
-            let mut attempt = 0;
-            loop {
-                attempt += 1;
-                let committed = shared.lock().await.commit_transaction().await;
+        // Unwrap the JS wrapper's `{ ok, value | message, code, labels }`.
+        let value = match outcome {
+            Ok(Json(serde_json::Value::Object(mut obj))) => {
+                if obj.get("ok") == Some(&serde_json::Value::Bool(true)) {
+                    Ok(obj.remove("value").unwrap_or(serde_json::Value::Null))
+                } else {
+                    Err(Ok(CallbackFailure::from_wrapper(&obj)))
+                }
+            }
+            Ok(_) => Err(Err(Error::from_reason(
+                "Unexpected transaction callback result",
+            ))),
+            Err(e) => Err(Err(e)),
+        };
+
+        match value {
+            Ok(value) => {
+                let mut attempt = 0;
+                let committed = loop {
+                    attempt += 1;
+                    let result = shared.lock().await.commit_transaction().await;
+                    match result {
+                        Err(e)
+                            if e.contains_label(UNKNOWN_TRANSACTION_COMMIT_RESULT)
+                                && attempt < MAX_COMMIT_ATTEMPTS => {}
+                        other => break other,
+                    }
+                };
                 match committed {
-                    Ok(()) => return Ok(Outcome::Ok(value)),
+                    Ok(()) => return Ok(Outcome::Ok(Json(value))),
                     Err(e)
-                        if e.contains_label(UNKNOWN_TRANSACTION_COMMIT_RESULT)
-                            && attempt < MAX_COMMIT_ATTEMPTS => {}
+                        if e.contains_label(TRANSIENT_TRANSACTION_ERROR)
+                            && Instant::now() < retry_until => {}
                     Err(e) => {
                         return Ok(Outcome::Err(mongo_error(
                             "MongoDB commitTransaction failed",
@@ -393,11 +477,15 @@ async fn run_transaction(
                     }
                 }
             }
-        }
-        Err(e) => {
-            // Best effort: the callback's own error is what the caller needs to see.
-            let _ = shared.lock().await.abort_transaction().await;
-            Err(e)
+            Err(failure) => {
+                // Best effort: the callback's own error is what the caller needs to see.
+                let _ = shared.lock().await.abort_transaction().await;
+                match failure {
+                    Ok(f) if f.transient && Instant::now() < retry_until => {}
+                    Ok(f) => return Ok(Outcome::Err(f.into_error())),
+                    Err(e) => return Err(e),
+                }
+            }
         }
     }
 }
