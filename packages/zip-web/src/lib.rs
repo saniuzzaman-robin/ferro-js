@@ -5,18 +5,39 @@ use wasm_bindgen::prelude::*;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+#[wasm_bindgen(typescript_custom_section)]
+const TS_TYPES: &str = r#"
+export interface ZipEntry {
+  name: string;
+  data: Uint8Array;
+}
+
+export interface UnzipOptions {
+  maxFiles?: number;
+  maxTotalBytes?: number;
+}
+"#;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "UnzipOptions")]
+    pub type IUnzipOptions;
+}
+
 const DEFAULT_MAX_FILES: usize = 10_000;
 const DEFAULT_MAX_TOTAL_BYTES: u64 = 100 * 1024 * 1024; // 100 MiB
 
 #[derive(Deserialize)]
 struct ZipInputEntry {
     name: String,
+    #[serde(with = "serde_bytes")]
     data: Vec<u8>,
 }
 
 #[derive(Serialize)]
 struct ZipOutputEntry {
     name: String,
+    #[serde(with = "serde_bytes")]
     data: Vec<u8>,
 }
 
@@ -44,11 +65,17 @@ fn validate_entry_path(name: &str) -> Result<(), JsError> {
     Ok(())
 }
 
-/// Create a Deflate-compressed `.zip` archive (`Uint8Array`) from `{ name, data }[]`.
+/// Create a Deflate-compressed `.zip` archive (`Uint8Array`) from `{ name, data: Uint8Array }[]`.
 #[wasm_bindgen(js_name = zipFiles)]
-pub fn zip_files(entries: JsValue, compression_level: Option<i32>) -> Result<Vec<u8>, JsError> {
-    let items: Vec<ZipInputEntry> = serde_wasm_bindgen::from_value(entries)
-        .map_err(|e| JsError::new(&format!("entries must be {{ name, data }}[]: {e}")))?;
+pub fn zip_files(
+    #[wasm_bindgen(unchecked_param_type = "Array<ZipEntry>")] entries: JsValue,
+    compression_level: Option<i32>,
+) -> Result<Vec<u8>, JsError> {
+    let items: Vec<ZipInputEntry> = serde_wasm_bindgen::from_value(entries).map_err(|e| {
+        JsError::new(&format!(
+            "entries must be {{ name, data: Uint8Array }}[]: {e}"
+        ))
+    })?;
 
     let mut opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     if let Some(level) = compression_level {
@@ -75,13 +102,15 @@ pub fn zip_files(entries: JsValue, compression_level: Option<i32>) -> Result<Vec
 }
 
 /// Extract files from a `.zip` archive (`Uint8Array`) with built-in Zip-Slip and Zip-Bomb guards.
-#[wasm_bindgen(js_name = unzipFiles)]
-pub fn unzip_files(archive_bytes: &[u8], options: JsValue) -> Result<JsValue, JsError> {
-    let opts: UnzipOptions = if options.is_undefined() || options.is_null() {
-        UnzipOptions::default()
-    } else {
-        serde_wasm_bindgen::from_value(options)
-            .map_err(|e| JsError::new(&format!("Invalid unzipFiles options: {e}")))?
+#[wasm_bindgen(js_name = unzipFiles, unchecked_return_type = "Array<ZipEntry>")]
+pub fn unzip_files(
+    archive_bytes: &[u8],
+    options: Option<IUnzipOptions>,
+) -> Result<JsValue, JsError> {
+    let opts: UnzipOptions = match options.map(JsValue::from) {
+        Some(v) if !v.is_undefined() && !v.is_null() => serde_wasm_bindgen::from_value(v)
+            .map_err(|e| JsError::new(&format!("Invalid unzipFiles options: {e}")))?,
+        _ => UnzipOptions::default(),
     };
     let max_files = opts.max_files.unwrap_or(DEFAULT_MAX_FILES);
     let max_total = opts.max_total_bytes.unwrap_or(DEFAULT_MAX_TOTAL_BYTES);

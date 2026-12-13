@@ -1,6 +1,6 @@
 {
   "name": "@ferro-js/ua",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Fast User-Agent parser & bot detector for Node.js powered by Rust",
   "main": "index.js",
   "types": "index.d.ts",

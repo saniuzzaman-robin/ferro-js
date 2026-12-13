@@ -3,6 +3,16 @@ use nucleo_matcher::{Config, Matcher, Utf32Str};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
+#[wasm_bindgen(typescript_custom_section)]
+const TS_TYPES: &str = r#"
+export interface FuzzyMatch {
+  index: number;
+  score: number;
+  item: string;
+  indices: number[];
+}
+"#;
+
 #[derive(Serialize)]
 struct FuzzyMatch {
     index: usize,
@@ -58,7 +68,7 @@ fn run_search(
 }
 
 /// Fuzzy-search an array of strings and return ranked matches with highlight indices.
-#[wasm_bindgen(js_name = fuzzySearch)]
+#[wasm_bindgen(js_name = fuzzySearch, unchecked_return_type = "Array<FuzzyMatch>")]
 pub fn fuzzy_search(
     query: &str,
     items: Vec<String>,
@@ -93,6 +103,7 @@ impl FuzzyIndex {
         self.items.is_empty()
     }
 
+    #[wasm_bindgen(unchecked_return_type = "Array<FuzzyMatch>")]
     pub fn search(
         &self,
         query: &str,

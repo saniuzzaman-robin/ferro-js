@@ -1,6 +1,6 @@
 [package]
 name = "ferro-js-qr-web"
-version = "1.0.0"
+version = "1.1.0"
 edition.workspace = true
 license.workspace = true
 
@@ -9,7 +9,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 wasm-bindgen.workspace = true
-fast_qr = { version = "0.14", features = ["svg", "image"] }
+fast_qr = { version = "0.14", features = ["svg"] }
 rqrr = "0.11"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 

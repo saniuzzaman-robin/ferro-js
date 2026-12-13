@@ -3,6 +3,23 @@ use std::collections::{HashMap, HashSet};
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
 
+#[wasm_bindgen(typescript_custom_section)]
+const TS_TYPES: &str = r#"
+export interface SanitizeOptions {
+  allowedTags?: string[];
+  allowedAttributes?: Record<string, string[]>;
+  genericAttributes?: string[];
+  urlSchemes?: string[];
+  stripComments?: boolean;
+}
+"#;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "SanitizeOptions")]
+    pub type ISanitizeOptions;
+}
+
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SanitizeOptions {
@@ -15,12 +32,15 @@ struct SanitizeOptions {
 
 /// Sanitize untrusted HTML against XSS using `ammonia` (HTML5 parser).
 #[wasm_bindgen(js_name = sanitizeHtml)]
-pub fn sanitize_html(html: &str, options: JsValue) -> Result<String, JsError> {
-    if options.is_undefined() || options.is_null() {
+pub fn sanitize_html(html: &str, options: Option<ISanitizeOptions>) -> Result<String, JsError> {
+    let Some(opt_val) = options
+        .map(JsValue::from)
+        .filter(|v| !v.is_undefined() && !v.is_null())
+    else {
         return Ok(ammonia::clean(html));
-    }
+    };
 
-    let opts: SanitizeOptions = serde_wasm_bindgen::from_value(options)
+    let opts: SanitizeOptions = serde_wasm_bindgen::from_value(opt_val)
         .map_err(|e| JsError::new(&format!("Invalid sanitizeHtml options: {e}")))?;
 
     let tags_owned = opts.allowed_tags;

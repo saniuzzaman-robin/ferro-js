@@ -2,6 +2,23 @@ use serde::Serialize;
 use similar::{ChangeTag, TextDiff};
 use wasm_bindgen::prelude::*;
 
+#[wasm_bindgen(typescript_custom_section)]
+const TS_TYPES: &str = r#"
+export type DiffTag = 'equal' | 'insert' | 'delete';
+
+export interface DiffChunk {
+  tag: DiffTag;
+  value: string;
+}
+
+export interface DiffStats {
+  insertions: number;
+  deletions: number;
+  equal: number;
+  similarity: number;
+}
+"#;
+
 #[derive(Serialize)]
 struct DiffChunk {
     tag: &'static str,
@@ -25,7 +42,7 @@ fn tag_str(tag: ChangeTag) -> &'static str {
     }
 }
 
-#[wasm_bindgen(js_name = diffLines)]
+#[wasm_bindgen(js_name = diffLines, unchecked_return_type = "Array<DiffChunk>")]
 pub fn diff_lines(old_text: &str, new_text: &str) -> Result<JsValue, JsError> {
     let diff = TextDiff::from_lines(old_text, new_text);
     let chunks: Vec<DiffChunk> = diff
@@ -39,7 +56,7 @@ pub fn diff_lines(old_text: &str, new_text: &str) -> Result<JsValue, JsError> {
         .map_err(|e| JsError::new(&format!("Serialization error: {e}")))
 }
 
-#[wasm_bindgen(js_name = diffWords)]
+#[wasm_bindgen(js_name = diffWords, unchecked_return_type = "Array<DiffChunk>")]
 pub fn diff_words(old_text: &str, new_text: &str) -> Result<JsValue, JsError> {
     let diff = TextDiff::from_words(old_text, new_text);
     let chunks: Vec<DiffChunk> = diff
@@ -53,7 +70,7 @@ pub fn diff_words(old_text: &str, new_text: &str) -> Result<JsValue, JsError> {
         .map_err(|e| JsError::new(&format!("Serialization error: {e}")))
 }
 
-#[wasm_bindgen(js_name = diffChars)]
+#[wasm_bindgen(js_name = diffChars, unchecked_return_type = "Array<DiffChunk>")]
 pub fn diff_chars(old_text: &str, new_text: &str) -> Result<JsValue, JsError> {
     let diff = TextDiff::from_chars(old_text, new_text);
     let chunks: Vec<DiffChunk> = diff
@@ -67,7 +84,7 @@ pub fn diff_chars(old_text: &str, new_text: &str) -> Result<JsValue, JsError> {
         .map_err(|e| JsError::new(&format!("Serialization error: {e}")))
 }
 
-#[wasm_bindgen(js_name = diffStats)]
+#[wasm_bindgen(js_name = diffStats, unchecked_return_type = "DiffStats")]
 pub fn diff_stats(old_text: &str, new_text: &str) -> Result<JsValue, JsError> {
     let diff = TextDiff::from_lines(old_text, new_text);
     let mut insertions = 0usize;

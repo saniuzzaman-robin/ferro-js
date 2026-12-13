@@ -7,9 +7,10 @@ initSync({ module: readFileSync(new URL('./pkg/ferro_js_csv_web_bg.wasm', import
 
 test('parseCsv handles UTF-8 BOM, headers, and custom delimiters', () => {
   const rows = parseCsv('\ufeffname,city\nAda,"Dhaka, BD"\nBob,London');
-  assert.equal(rows.length, 2);
-  assert.equal(rows[0].get('name'), 'Ada');
-  assert.equal(rows[0].get('city'), 'Dhaka, BD');
+  assert.deepEqual(rows, [
+    { name: 'Ada', city: 'Dhaka, BD' },
+    { name: 'Bob', city: 'London' },
+  ]);
 
   const raw = parseCsv('a;b\n1;2', { delimiter: ';', hasHeaders: false });
   assert.deepEqual(raw, [

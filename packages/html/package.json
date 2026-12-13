@@ -1,6 +1,6 @@
 {
   "name": "@ferro-js/html",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Fast HTML querying, metadata extraction & streaming rewriting for Node.js powered by Rust (scraper + lol_html)",
   "main": "index.js",
   "types": "index.d.ts",

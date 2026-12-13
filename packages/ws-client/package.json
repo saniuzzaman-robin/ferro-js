@@ -1,6 +1,6 @@
 {
   "name": "@ferro-js/ws-client",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Tiny, zero-dependency, typed WebSocket client with auto-reconnect, ticket auth, room subscriptions, and React hooks for @ferro-js/ws",
   "type": "module",
   "main": "./dist/index.js",

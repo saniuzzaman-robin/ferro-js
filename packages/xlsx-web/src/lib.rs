@@ -6,6 +6,24 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
+#[wasm_bindgen(typescript_custom_section)]
+const TS_TYPES: &str = r#"
+export type XlsxCellValue = string | number | boolean | null;
+
+export interface XlsxSheet {
+  name: string;
+  rows: XlsxCellValue[][];
+}
+
+export interface XlsxSheetInput {
+  name: string;
+  rows: XlsxCellValue[][];
+  boldHeader?: boolean;
+  freezeHeader?: boolean;
+  autoFit?: boolean;
+}
+"#;
+
 #[derive(Serialize)]
 struct XlsxSheetOutput {
     name: String,
@@ -45,7 +63,7 @@ fn cell_to_json(cell: &Data) -> Value {
 }
 
 /// Read all sheets (or a single named sheet) from an `.xlsx` `Uint8Array`.
-#[wasm_bindgen(js_name = readXlsx)]
+#[wasm_bindgen(js_name = readXlsx, unchecked_return_type = "Array<XlsxSheet>")]
 pub fn read_xlsx(bytes: &[u8], sheet_name: Option<String>) -> Result<JsValue, JsError> {
     let mut wb: Xlsx<_> = Xlsx::new(Cursor::new(bytes))
         .map_err(|e| JsError::new(&format!("Failed to open XLSX workbook: {e}")))?;
@@ -65,13 +83,17 @@ pub fn read_xlsx(bytes: &[u8], sheet_name: Option<String>) -> Result<JsValue, Js
         }
         sheets.push(XlsxSheetOutput { name, rows });
     }
-    serde_wasm_bindgen::to_value(&sheets)
+    let serializer = serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true);
+    sheets
+        .serialize(&serializer)
         .map_err(|e| JsError::new(&format!("Serialization error: {e}")))
 }
 
 /// Write an array of `{ name, rows, boldHeader?, freezeHeader?, autoFit? }` sheets into an `.xlsx` `Uint8Array`.
 #[wasm_bindgen(js_name = writeXlsx)]
-pub fn write_xlsx(sheets: JsValue) -> Result<Vec<u8>, JsError> {
+pub fn write_xlsx(
+    #[wasm_bindgen(unchecked_param_type = "Array<XlsxSheetInput>")] sheets: JsValue,
+) -> Result<Vec<u8>, JsError> {
     let inputs: Vec<XlsxSheetInput> = serde_wasm_bindgen::from_value(sheets)
         .map_err(|e| JsError::new(&format!("Invalid writeXlsx sheets input: {e}")))?;
 

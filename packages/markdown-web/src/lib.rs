@@ -2,6 +2,22 @@ use comrak::{markdown_to_html, Options};
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
 
+#[wasm_bindgen(typescript_custom_section)]
+const TS_TYPES: &str = r#"
+export interface MarkdownOptions {
+  sanitize?: boolean;
+  gfm?: boolean;
+  hardBreaks?: boolean;
+  unsafeHtml?: boolean;
+}
+"#;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "MarkdownOptions")]
+    pub type IMarkdownOptions;
+}
+
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MarkdownOptions {
@@ -13,12 +29,11 @@ struct MarkdownOptions {
 
 /// Render GFM Markdown into sanitized HTML in a single native WASM pass.
 #[wasm_bindgen(js_name = renderMarkdown)]
-pub fn render_markdown(input: &str, options: JsValue) -> Result<String, JsError> {
-    let opts: MarkdownOptions = if options.is_undefined() || options.is_null() {
-        MarkdownOptions::default()
-    } else {
-        serde_wasm_bindgen::from_value(options)
-            .map_err(|e| JsError::new(&format!("Invalid renderMarkdown options: {e}")))?
+pub fn render_markdown(input: &str, options: Option<IMarkdownOptions>) -> Result<String, JsError> {
+    let opts: MarkdownOptions = match options.map(JsValue::from) {
+        Some(v) if !v.is_undefined() && !v.is_null() => serde_wasm_bindgen::from_value(v)
+            .map_err(|e| JsError::new(&format!("Invalid renderMarkdown options: {e}")))?,
+        _ => MarkdownOptions::default(),
     };
 
     let mut comrak_opts = Options::default();

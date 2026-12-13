@@ -1,6 +1,32 @@
 use indexmap::IndexMap;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen(typescript_custom_section)]
+const TS_TYPES: &str = r#"
+export interface CsvParseOptions {
+  delimiter?: string;
+  hasHeaders?: boolean;
+  flexible?: boolean;
+  trim?: boolean;
+}
+
+export interface CsvStringifyOptions {
+  delimiter?: string;
+  headers?: string[];
+  bom?: boolean;
+  crlf?: boolean;
+}
+"#;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "CsvParseOptions")]
+    pub type ICsvParseOptions;
+
+    #[wasm_bindgen(typescript_type = "CsvStringifyOptions")]
+    pub type ICsvStringifyOptions;
+}
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,15 +56,24 @@ fn single_ascii_byte(s: Option<String>, default: u8) -> Result<u8, JsError> {
     }
 }
 
-/// Parse an RFC 4180 CSV string (stripping UTF-8 BOM if present) into an array of objects
+fn to_js_object<T: Serialize>(value: &T) -> Result<JsValue, JsError> {
+    let serializer = serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true);
+    value
+        .serialize(&serializer)
+        .map_err(|e| JsError::new(&format!("Serialization error: {e}")))
+}
+
+/// Parse an RFC 4180 CSV string (stripping UTF-8 BOM if present) into plain JS objects
 /// (when `hasHeaders` is true, the default) or an array of string arrays.
-#[wasm_bindgen(js_name = parseCsv)]
-pub fn parse_csv(input: &str, options: JsValue) -> Result<JsValue, JsError> {
-    let opts: CsvParseOptions = if options.is_undefined() || options.is_null() {
-        CsvParseOptions::default()
-    } else {
-        serde_wasm_bindgen::from_value(options)
-            .map_err(|e| JsError::new(&format!("Invalid parseCsv options: {e}")))?
+#[wasm_bindgen(
+    js_name = parseCsv,
+    unchecked_return_type = "Array<Record<string, string>> | Array<Array<string>>"
+)]
+pub fn parse_csv(input: &str, options: Option<ICsvParseOptions>) -> Result<JsValue, JsError> {
+    let opts: CsvParseOptions = match options.map(JsValue::from) {
+        Some(v) if !v.is_undefined() && !v.is_null() => serde_wasm_bindgen::from_value(v)
+            .map_err(|e| JsError::new(&format!("Invalid parseCsv options: {e}")))?,
+        _ => CsvParseOptions::default(),
     };
 
     let delimiter = single_ascii_byte(opts.delimiter, b',')?;
@@ -74,27 +109,27 @@ pub fn parse_csv(input: &str, options: JsValue) -> Result<JsValue, JsError> {
             }
             rows.push(map);
         }
-        serde_wasm_bindgen::to_value(&rows)
-            .map_err(|e| JsError::new(&format!("Serialization error: {e}")))
+        to_js_object(&rows)
     } else {
         let mut rows: Vec<Vec<String>> = Vec::new();
         for record in rdr.records() {
             let rec = record.map_err(|e| JsError::new(&format!("CSV parse error: {e}")))?;
             rows.push(rec.iter().map(ToOwned::to_owned).collect());
         }
-        serde_wasm_bindgen::to_value(&rows)
-            .map_err(|e| JsError::new(&format!("Serialization error: {e}")))
+        to_js_object(&rows)
     }
 }
 
 /// Stringify an array of string arrays (`string[][]`) into an RFC 4180 CSV string.
 #[wasm_bindgen(js_name = stringifyCsv)]
-pub fn stringify_csv(rows: JsValue, options: JsValue) -> Result<String, JsError> {
-    let opts: CsvStringifyOptions = if options.is_undefined() || options.is_null() {
-        CsvStringifyOptions::default()
-    } else {
-        serde_wasm_bindgen::from_value(options)
-            .map_err(|e| JsError::new(&format!("Invalid stringifyCsv options: {e}")))?
+pub fn stringify_csv(
+    #[wasm_bindgen(unchecked_param_type = "Array<Array<string>>")] rows: JsValue,
+    options: Option<ICsvStringifyOptions>,
+) -> Result<String, JsError> {
+    let opts: CsvStringifyOptions = match options.map(JsValue::from) {
+        Some(v) if !v.is_undefined() && !v.is_null() => serde_wasm_bindgen::from_value(v)
+            .map_err(|e| JsError::new(&format!("Invalid stringifyCsv options: {e}")))?,
+        _ => CsvStringifyOptions::default(),
     };
 
     let data: Vec<Vec<String>> = serde_wasm_bindgen::from_value(rows)

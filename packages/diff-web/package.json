@@ -1,6 +1,6 @@
 {
   "name": "@ferro-js/diff-web",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Fast Myers/Patience line, word, char, and unified diffs for browsers powered by Rust + WebAssembly",
   "type": "module",
   "sideEffects": false,

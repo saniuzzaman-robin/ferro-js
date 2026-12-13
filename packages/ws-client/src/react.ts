@@ -24,7 +24,7 @@ export function useFerroWsConnection<
   return status;
 }
 
-/** Subscribe to a typed event with a stable handler ref (no stale closures, no re-subscribe churn). */
+/** Subscribe to a typed event with a stable handler ref (React 19 / concurrent-mode safe). */
 export function useFerroWsEvent<
   TEvents extends Record<string, unknown>,
   K extends keyof TEvents & string,
@@ -34,7 +34,9 @@ export function useFerroWsEvent<
   handler: (data: TEvents[K]) => void,
 ): void {
   const ref = useRef(handler);
-  ref.current = handler;
+  useEffect(() => {
+    ref.current = handler;
+  }, [handler]);
   useEffect(
     () => client.on(event, (data) => ref.current(data)),
     [client, event],
@@ -53,8 +55,10 @@ export function useFerroWsTopic<
 ): void {
   const joinRef = useRef(joinFrame);
   const leaveRef = useRef(leaveFrame);
-  joinRef.current = joinFrame;
-  leaveRef.current = leaveFrame;
+  useEffect(() => {
+    joinRef.current = joinFrame;
+    leaveRef.current = leaveFrame;
+  }, [joinFrame, leaveFrame]);
 
   useEffect(() => {
     if (!enabled) return;

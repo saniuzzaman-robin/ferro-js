@@ -43,6 +43,8 @@ export interface FerroWsOptions {
   WebSocket?: typeof WebSocket;
   /** Optional error logger for listener exceptions. */
   onListenerError?: (event: string, error: unknown) => void;
+  /** Optional callback fired whenever the underlying WebSocket closes. */
+  onClose?: (info: { code: number; reason: string }) => void;
 }
 
 export interface FerroWsClient<
@@ -309,6 +311,7 @@ export function createWsClient<
       if (socket !== client) return;
       socket = null;
       ready = false;
+      options.onClose?.({ code: ev.code, reason: ev.reason });
       if (authCloseCodes.has(ev.code)) {
         authStopped = true;
         setStatus('offline');
