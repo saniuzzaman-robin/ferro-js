@@ -1,6 +1,6 @@
 {
   "name": "@ferro-js/pg",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "High-throughput, multi-threaded pooled PostgreSQL client for Node.js powered by Rust (tokio-postgres + deadpool-postgres)",
   "main": "index.js",
   "types": "index.d.ts",

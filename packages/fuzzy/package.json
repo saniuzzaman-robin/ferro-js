@@ -1,6 +1,6 @@
 {
   "name": "@ferro-js/fuzzy",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Native Node.js fuzzy search powered by Rust (nucleo-matcher)",
   "main": "index.js",
   "types": "index.d.ts",
