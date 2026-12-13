@@ -1,347 +1,109 @@
-use std::collections::{HashMap, HashSet};
-use std::net::TcpListener as StdTcpListener;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+mod bus;
+mod conn;
+mod events;
+mod hub;
+mod report;
+mod tls;
+mod util;
 
-use bytes::Bytes;
-use futures_util::{SinkExt, StreamExt};
+use std::collections::HashMap;
+use std::net::TcpListener as StdTcpListener;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Duration;
+
+use bus::{spawn_redis_bus, BusConfig, BusEnvelope, BusPayload, BusStats};
+use conn::{ConnConfig, Ctx};
+use events::{wrap_error_handler, wrap_handler, Events};
+use ferro_core::{CodedError, Json};
+use hub::{Hub, Outbound, SlowPolicy};
 use napi::bindgen_prelude::*;
-use napi::threadsafe_function::{ErrorStrategy, ThreadsafeFunction, ThreadsafeFunctionCallMode};
+use napi::threadsafe_function::ThreadSafeCallContext;
 use napi_derive::napi;
-use parking_lot::RwLock;
-use serde::{Deserialize, Serialize};
+use report::{ErrorFn, Reporter};
+use serde::Serialize;
 use tokio::net::TcpListener;
-use tokio::sync::{mpsc, watch, Mutex, Notify};
-use tokio_tungstenite::accept_hdr_async_with_config;
-use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
-use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
-use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
-use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
+use tokio::sync::{mpsc, watch, Mutex, Semaphore};
+use tokio::task::JoinSet;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use tokio_tungstenite::tungstenite::Utf8Bytes;
+use util::{
+    expected_path, is_valid_close_code, is_valid_protocol_token, truncate_reason, OriginRules,
+};
 use uuid::Uuid;
 
 const DEFAULT_HOST: &str = "127.0.0.1";
 const DEFAULT_MAX_MESSAGE_BYTES: usize = 1024 * 1024; // 1 MiB
+const MIN_MAX_MESSAGE_BYTES: usize = 1024;
 const DEFAULT_MAX_CONNECTIONS: usize = 100_000;
 const DEFAULT_SEND_QUEUE_SIZE: usize = 256;
+const MIN_SEND_QUEUE_SIZE: usize = 8;
+const MAX_SEND_QUEUE_SIZE: usize = 16_384;
+const DEFAULT_MAX_INFLIGHT: usize = 32;
+const MAX_MAX_INFLIGHT: usize = 4096;
 const DEFAULT_PING_INTERVAL_MS: u64 = 25_000;
 const DEFAULT_PING_TIMEOUT_MS: u64 = 10_000;
+const MIN_PING_TIMEOUT_MS: u64 = 500;
+const DEFAULT_HANDSHAKE_TIMEOUT_MS: u64 = 10_000;
+const DEFAULT_SEND_TIMEOUT_MS: u64 = 10_000;
 const DEFAULT_REDIS_CHANNEL: &str = "ferrows:bus";
+const BUS_QUEUE: usize = 4096;
+/// Pause after a failed `accept` (typically EMFILE) so a persistent error cannot spin a core.
+const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
+/// How long `close()` lets connections finish their close handshake before aborting them.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
+const BUSY_RESPONSE: &[u8] =
+    b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
 
-#[derive(Clone)]
-enum OutboundCmd {
-    Text(Utf8Bytes),
-    Binary(Bytes),
-    Close(Option<(u16, String)>),
-}
-
-struct ClientEntry {
-    tx: mpsc::Sender<OutboundCmd>,
-    rooms: HashSet<String>,
-    meta: HashMap<String, serde_json::Value>,
-}
-
-#[derive(Default)]
-struct HubInner {
-    sockets: HashMap<String, ClientEntry>,
-    rooms: HashMap<String, HashSet<String>>,
-}
-
-struct Hub {
-    inner: RwLock<HubInner>,
-}
-
-impl Hub {
-    fn new() -> Self {
-        Self {
-            inner: RwLock::new(HubInner::default()),
-        }
-    }
-
-    fn connection_count(&self) -> usize {
-        self.inner.read().sockets.len()
-    }
-
-    fn room_count(&self) -> usize {
-        self.inner.read().rooms.len()
-    }
-
-    fn register(&self, socket_id: String, tx: mpsc::Sender<OutboundCmd>) {
-        let mut inner = self.inner.write();
-        inner.sockets.insert(
-            socket_id,
-            ClientEntry {
-                tx,
-                rooms: HashSet::new(),
-                meta: HashMap::new(),
-            },
-        );
-    }
-
-    fn unregister(&self, socket_id: &str) {
-        let mut inner = self.inner.write();
-        if let Some(entry) = inner.sockets.remove(socket_id) {
-            for room in entry.rooms {
-                if let Some(members) = inner.rooms.get_mut(&room) {
-                    members.remove(socket_id);
-                    if members.is_empty() {
-                        inner.rooms.remove(&room);
-                    }
-                }
-            }
-        }
-    }
-
-    fn join(&self, socket_id: &str, room: String) -> bool {
-        let mut inner = self.inner.write();
-        let Some(entry) = inner.sockets.get_mut(socket_id) else {
-            return false;
-        };
-        entry.rooms.insert(room.clone());
-        inner
-            .rooms
-            .entry(room)
-            .or_default()
-            .insert(socket_id.to_owned());
-        true
-    }
-
-    fn leave(&self, socket_id: &str, room: &str) -> bool {
-        let mut inner = self.inner.write();
-        let Some(entry) = inner.sockets.get_mut(socket_id) else {
-            return false;
-        };
-        let existed = entry.rooms.remove(room);
-        if let Some(members) = inner.rooms.get_mut(room) {
-            members.remove(socket_id);
-            if members.is_empty() {
-                inner.rooms.remove(room);
-            }
-        }
-        existed
-    }
-
-    fn get_rooms(&self, socket_id: &str) -> Vec<String> {
-        let inner = self.inner.read();
-        inner
-            .sockets
-            .get(socket_id)
-            .map(|e| e.rooms.iter().cloned().collect())
-            .unwrap_or_default()
-    }
-
-    fn get_room_members(&self, room: &str) -> Vec<String> {
-        let inner = self.inner.read();
-        inner
-            .rooms
-            .get(room)
-            .map(|m| m.iter().cloned().collect())
-            .unwrap_or_default()
-    }
-
-    fn set_meta(&self, socket_id: &str, key: String, value: serde_json::Value) -> bool {
-        let mut inner = self.inner.write();
-        let Some(entry) = inner.sockets.get_mut(socket_id) else {
-            return false;
-        };
-        entry.meta.insert(key, value);
-        true
-    }
-
-    fn get_meta(&self, socket_id: &str, key: &str) -> Option<serde_json::Value> {
-        let inner = self.inner.read();
-        inner
-            .sockets
-            .get(socket_id)
-            .and_then(|e| e.meta.get(key).cloned())
-    }
-
-    fn get_room_clients(&self, room: &str) -> Vec<WsClientSnapshot> {
-        let inner = self.inner.read();
-        let Some(members) = inner.rooms.get(room) else {
-            return Vec::new();
-        };
-        let mut out = Vec::with_capacity(members.len());
-        for id in members {
-            if let Some(entry) = inner.sockets.get(id) {
-                out.push(WsClientSnapshot {
-                    id: id.clone(),
-                    rooms: entry.rooms.iter().cloned().collect(),
-                    meta: entry.meta.clone(),
-                });
-            }
-        }
-        out
-    }
-
-    fn send_cmd(&self, socket_id: &str, cmd: OutboundCmd) -> bool {
-        let tx = {
-            let inner = self.inner.read();
-            inner.sockets.get(socket_id).map(|e| e.tx.clone())
-        };
-        match tx {
-            Some(tx) => tx.try_send(cmd).is_ok(),
-            None => false,
-        }
-    }
-
-    fn send_to_room(&self, room: &str, cmd: OutboundCmd) -> u32 {
-        let senders: Vec<mpsc::Sender<OutboundCmd>> = {
-            let inner = self.inner.read();
-            let Some(members) = inner.rooms.get(room) else {
-                return 0;
-            };
-            members
-                .iter()
-                .filter_map(|id| inner.sockets.get(id).map(|e| e.tx.clone()))
-                .collect()
-        };
-        let mut delivered = 0u32;
-        for tx in senders {
-            if tx.try_send(cmd.clone()).is_ok() {
-                delivered += 1;
-            }
-        }
-        delivered
-    }
-
-    fn broadcast_cmd(&self, cmd: OutboundCmd, except_socket_id: Option<&str>) -> u32 {
-        let senders: Vec<mpsc::Sender<OutboundCmd>> = {
-            let inner = self.inner.read();
-            inner
-                .sockets
-                .iter()
-                .filter(|(id, _)| except_socket_id.is_none_or(|ex| id.as_str() != ex))
-                .map(|(_, e)| e.tx.clone())
-                .collect()
-        };
-        let mut delivered = 0u32;
-        for tx in senders {
-            if tx.try_send(cmd.clone()).is_ok() {
-                delivered += 1;
-            }
-        }
-        delivered
-    }
-
-    fn disconnect_room(
-        &self,
-        room: &str,
-        except_room: Option<&str>,
-        close: Option<(u16, String)>,
-    ) -> u32 {
-        let senders: Vec<mpsc::Sender<OutboundCmd>> = {
-            let inner = self.inner.read();
-            let Some(members) = inner.rooms.get(room) else {
-                return 0;
-            };
-            let excluded = except_room.and_then(|r| inner.rooms.get(r));
-            members
-                .iter()
-                .filter(|id| excluded.is_none_or(|ex| !ex.contains(*id)))
-                .filter_map(|id| inner.sockets.get(id).map(|e| e.tx.clone()))
-                .collect()
-        };
-        let mut count = 0u32;
-        let cmd = OutboundCmd::Close(close);
-        for tx in senders {
-            if tx.try_send(cmd.clone()).is_ok() {
-                count += 1;
-            }
-        }
-        count
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
-enum BusPayload {
-    RoomText {
-        room: String,
-        text: String,
-    },
-    BroadcastText {
-        text: String,
-    },
-    DisconnectRoom {
-        room: String,
-        except_room: Option<String>,
-        code: Option<u16>,
-        reason: Option<String>,
-    },
-}
-
-#[derive(Serialize, Deserialize)]
-struct BusEnvelope {
-    origin: String,
-    payload: BusPayload,
-}
-
-fn percent_decode(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'+' => {
-                out.push(b' ');
-                i += 1;
-            }
-            b'%' if i + 2 < bytes.len() => {
-                let hi = (bytes[i + 1] as char).to_digit(16);
-                let lo = (bytes[i + 2] as char).to_digit(16);
-                if let (Some(h), Some(l)) = (hi, lo) {
-                    out.push(((h << 4) | l) as u8);
-                    i += 3;
-                } else {
-                    out.push(b'%');
-                    i += 1;
-                }
-            }
-            b => {
-                out.push(b);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn parse_query(query: Option<&str>) -> HashMap<String, String> {
-    let mut map = HashMap::new();
-    let Some(q) = query else {
-        return map;
-    };
-    for pair in q.split('&') {
-        if pair.is_empty() {
-            continue;
-        }
-        let (k, v) = match pair.split_once('=') {
-            Some((k, v)) => (percent_decode(k), percent_decode(v)),
-            None => (percent_decode(pair), String::new()),
-        };
-        map.insert(k, v);
-    }
-    map
-}
-
-fn normalize_path(path: &str) -> &str {
-    if path == "/" {
-        "/"
-    } else {
-        path.trim_end_matches('/')
-    }
+#[derive(Serialize)]
+struct EventMsg<'a> {
+    event: &'a str,
+    data: &'a serde_json::Value,
 }
 
 fn encode_event_envelope(event: &str, data: &serde_json::Value) -> Result<Utf8Bytes> {
-    #[derive(Serialize)]
-    struct EventMsg<'a> {
-        event: &'a str,
-        data: &'a serde_json::Value,
-    }
     let json = serde_json::to_string(&EventMsg { event, data })
         .map_err(|e| Error::from_reason(format!("Failed to serialize WebSocket event: {e}")))?;
     Ok(Utf8Bytes::from(json))
+}
+
+/// Validate the code and cut the reason to what a close frame can carry. `None` means "close
+/// without a status".
+fn close_frame(code: Option<u32>, reason: Option<String>) -> Result<Option<(u16, String)>> {
+    let Some(code) = code else {
+        return Ok(None);
+    };
+    if !is_valid_close_code(code) {
+        return Err(Error::new(
+            Status::InvalidArg,
+            format!(
+                "Invalid close code {code}: use 1000-1003, 1007-1014 or 3000-4999 (1005, 1006 and 1015 are reserved)"
+            ),
+        ));
+    }
+    Ok(Some((
+        code as u16,
+        truncate_reason(&reason.unwrap_or_default()),
+    )))
+}
+
+fn clamp_u32(value: Option<u32>, min: usize, max: usize, default: usize) -> usize {
+    value.map_or(default, |v| (v as usize).clamp(min, max))
+}
+
+#[napi(object)]
+pub struct WsTlsOptions {
+    /// PEM certificate chain (leaf first).
+    pub cert: Either<String, Buffer>,
+    /// PEM private key (PKCS#8, PKCS#1 or SEC1).
+    pub key: Either<String, Buffer>,
+}
+
+fn pem_bytes(value: &Either<String, Buffer>) -> &[u8] {
+    match value {
+        Either::A(s) => s.as_bytes(),
+        Either::B(b) => b.as_ref(),
+    }
 }
 
 #[napi(object)]
@@ -350,45 +112,52 @@ pub struct WsServerOptions {
     pub host: Option<String>,
     /// TCP port to bind (`0` chooses an available OS port).
     pub port: u32,
-    /// Optional WebSocket endpoint path (e.g. `/v1/ws`). Rejects other paths with 404.
+    /// Optional WebSocket endpoint path (e.g. `/v1/ws`). Rejects other paths with 404. A missing
+    /// leading slash is added; an empty string means any path.
     pub path: Option<String>,
-    /// Optional allowed `Origin` headers for CSWSH protection. Rejects unmatched origins with 403.
+    /// Allowed `Origin` headers for CSWSH protection; other origins get 403, and so does a
+    /// request without an `Origin` header. Entries are compared case-insensitively and may use
+    /// `*` for host characters: `https://*.example.com`, `http://localhost:*`. A bare `*` allows
+    /// everything, including requests without an origin.
     pub allowed_origins: Option<Vec<String>>,
-    /// Max incoming message/frame size in bytes (default: 1048576 / 1 MiB).
+    /// Sub-protocols the server speaks, in preference order. The first one the client offers in
+    /// `Sec-WebSocket-Protocol` is selected and reported as `protocol` on `open`. If none matches,
+    /// the connection is still accepted without a protocol.
+    pub protocols: Option<Vec<String>>,
+    /// Serve `wss://` directly. Without it the server speaks plain `ws://` (terminate TLS in a proxy).
+    pub tls: Option<WsTlsOptions>,
+    /// Max incoming message/frame size in bytes (default: 1048576 / 1 MiB; minimum 1024).
     pub max_message_bytes: Option<u32>,
-    /// Max concurrent connections (default: 100000).
+    /// Max concurrent connections, including connections still in the handshake (default:
+    /// 100000; minimum 1). Further connections get `503`.
     pub max_connections: Option<u32>,
-    /// Max queued outbound messages per socket before dropping (default: 256).
+    /// Max queued outbound messages per socket (default: 256; clamped to 8..=16384).
     pub send_queue_size: Option<u32>,
+    /// What happens when a socket's outbound queue is full: `close` (default) closes it with
+    /// 1013, `drop` drops the message and makes the send return `false`.
+    #[napi(ts_type = "'close' | 'drop'")]
+    pub slow_consumer: Option<String>,
+    /// Max time in milliseconds a single write to a client may take before the connection is
+    /// closed as a dead or stalled consumer (default: 10000; minimum 100).
+    pub send_timeout_ms: Option<u32>,
+    /// Max unhandled `message` events per socket (default: 32; clamped to 1..=4096). A message
+    /// counts until the handler returns, or until its promise settles if it returns one. At the
+    /// limit the server stops reading from that socket, which pushes back on the client through
+    /// TCP.
+    pub max_in_flight_messages: Option<u32>,
+    /// Max time in milliseconds for the TLS and WebSocket handshakes (default: 10000; minimum 100).
+    pub handshake_timeout_ms: Option<u32>,
     /// Heartbeat Ping interval in milliseconds (default: 25000; `0` disables heartbeat).
     pub ping_interval_ms: Option<u32>,
-    /// Max time in milliseconds to wait for Pong after Ping before closing dead socket (default: 10000).
+    /// Max time in milliseconds to wait for the peer to send anything after a Ping before the
+    /// socket is closed with 1008 (default: 10000; minimum 500).
     pub ping_timeout_ms: Option<u32>,
     /// Optional Redis URL (`redis://` or `rediss://`) to enable cross-instance Pub/Sub scaling.
+    /// Delivery is at most once: messages published while an instance is disconnected from Redis,
+    /// or that fail to publish, are lost (see `droppedBusMessages()` and `onError`).
     pub redis_url: Option<String>,
     /// Redis Pub/Sub channel name (default: `ferrows:bus`).
     pub redis_channel: Option<String>,
-}
-
-#[napi(object)]
-pub struct WsEvent {
-    /// One of: `open`, `message`, `close`.
-    pub kind: String,
-    pub socket_id: String,
-    /// Present on `open`.
-    pub path: Option<String>,
-    /// Present on `open`.
-    pub query: Option<HashMap<String, String>>,
-    /// Lowercased HTTP handshake headers; present on `open`.
-    pub headers: Option<HashMap<String, String>>,
-    /// Present on text `message`.
-    pub text: Option<String>,
-    /// Present on binary `message`.
-    pub binary: Option<Buffer>,
-    /// Close status code; present on `close` when provided by peer.
-    pub code: Option<u32>,
-    /// Close reason; present on `close` when provided by peer.
-    pub reason: Option<String>,
 }
 
 #[napi(object)]
@@ -398,126 +167,85 @@ pub struct WsClientSnapshot {
     pub meta: HashMap<String, serde_json::Value>,
 }
 
-fn spawn_redis_bus(
-    redis_url: String,
-    channel: String,
-    node_id: String,
-    hub: Arc<Hub>,
-    mut pub_rx: mpsc::Receiver<String>,
-    mut shutdown_rx: watch::Receiver<bool>,
-) -> Vec<tokio::task::JoinHandle<()>> {
-    // 1. Publisher task (auto-reconnects on disconnect)
-    let pub_url = redis_url.clone();
-    let pub_chan = channel.clone();
-    let mut pub_shutdown = shutdown_rx.clone();
-    let pub_handle = napi::bindgen_prelude::spawn(async move {
-        let Ok(client) = redis::Client::open(pub_url) else {
-            return;
-        };
-        let mut conn_opt: Option<redis::aio::MultiplexedConnection> = None;
+/// Port, bound address and listener of a server that is about to start.
+struct Bound {
+    listener: StdTcpListener,
+    port: u32,
+    address: String,
+}
 
-        loop {
-            let msg = tokio::select! {
-                _ = pub_shutdown.changed() => break,
-                m = pub_rx.recv() => match m {
-                    Some(m) => m,
-                    None => break,
-                }
-            };
+fn bind(host: &str, port: u32) -> Result<Bound> {
+    if port > u32::from(u16::MAX) {
+        return Err(Error::from_reason(format!(
+            "Invalid port {port}: must be 0..=65535"
+        )));
+    }
+    let bind_addr = format!("{host}:{port}");
+    let listener = StdTcpListener::bind(&bind_addr)
+        .map_err(|e| Error::from_reason(format!("Failed to bind {bind_addr}: {e}")))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| Error::from_reason(format!("Failed to set non-blocking listener: {e}")))?;
+    let local = listener
+        .local_addr()
+        .map_err(|e| Error::from_reason(format!("Failed to read bound address: {e}")))?;
+    Ok(Bound {
+        listener,
+        port: u32::from(local.port()),
+        address: local.to_string(),
+    })
+}
 
-            if conn_opt.is_none() {
-                conn_opt = client.get_multiplexed_async_connection().await.ok();
-            }
-            if let Some(conn) = conn_opt.as_mut() {
-                let res: std::result::Result<i64, _> = redis::cmd("PUBLISH")
-                    .arg(&pub_chan)
-                    .arg(&msg)
-                    .query_async(conn)
-                    .await;
-                if res.is_err() {
-                    conn_opt = None;
+async fn accept_loop(
+    std_listener: StdTcpListener,
+    ctx: Arc<Ctx>,
+    max_connections: usize,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    let Ok(listener) = TcpListener::from_std(std_listener) else {
+        return;
+    };
+    let slots = Arc::new(Semaphore::new(max_connections));
+    let mut connections: JoinSet<()> = JoinSet::new();
+
+    loop {
+        tokio::select! {
+            _ = shutdown.changed() => break,
+            // Reap finished connections so the set does not grow with every connection served.
+            Some(_) = connections.join_next(), if !connections.is_empty() => {}
+            accepted = listener.accept() => match accepted {
+                Ok((stream, peer)) => {
+                    let _ = stream.set_nodelay(true);
+                    // The slot is taken here, before any handshake work, and released only when
+                    // the connection task ends.
+                    let Ok(permit) = slots.clone().try_acquire_owned() else {
+                        let _ = stream.try_write(BUSY_RESPONSE);
+                        continue;
+                    };
+                    connections.spawn(conn::serve(stream, peer, ctx.clone(), permit, shutdown.clone()));
                 }
-            }
+                Err(e) => {
+                    ctx.reporter.report(CodedError::new(
+                        "WS_ACCEPT_FAILED",
+                        format!("Failed to accept a connection: {e}"),
+                    ));
+                    tokio::select! {
+                        _ = shutdown.changed() => break,
+                        _ = tokio::time::sleep(ACCEPT_BACKOFF) => {}
+                    }
+                }
+            },
         }
-    });
+    }
 
-    // 2. Subscriber task (auto-reconnects with backoff)
-    let sub_handle = napi::bindgen_prelude::spawn(async move {
-        let Ok(client) = redis::Client::open(redis_url) else {
-            return;
-        };
-        let mut backoff_ms = 250u64;
-
-        loop {
-            if *shutdown_rx.borrow() {
-                break;
-            }
-
-            let pubsub_res = tokio::select! {
-                _ = shutdown_rx.changed() => break,
-                r = client.get_async_pubsub() => r,
-            };
-
-            let Ok(mut pubsub) = pubsub_res else {
-                tokio::select! {
-                    _ = shutdown_rx.changed() => break,
-                    _ = tokio::time::sleep(Duration::from_millis(backoff_ms)) => {}
-                }
-                backoff_ms = (backoff_ms * 2).min(5_000);
-                continue;
-            };
-
-            if pubsub.subscribe(&channel).await.is_err() {
-                tokio::select! {
-                    _ = shutdown_rx.changed() => break,
-                    _ = tokio::time::sleep(Duration::from_millis(backoff_ms)) => {}
-                }
-                backoff_ms = (backoff_ms * 2).min(5_000);
-                continue;
-            }
-
-            backoff_ms = 250;
-            let mut stream = pubsub.on_message();
-
-            loop {
-                let next_msg = tokio::select! {
-                    _ = shutdown_rx.changed() => return,
-                    m = stream.next() => m,
-                };
-                let Some(msg) = next_msg else {
-                    break;
-                };
-                let Ok(raw) = msg.get_payload::<String>() else {
-                    continue;
-                };
-                let Ok(env) = serde_json::from_str::<BusEnvelope>(&raw) else {
-                    continue;
-                };
-                if env.origin == node_id {
-                    continue;
-                }
-                match env.payload {
-                    BusPayload::RoomText { room, text } => {
-                        hub.send_to_room(&room, OutboundCmd::Text(Utf8Bytes::from(text)));
-                    }
-                    BusPayload::BroadcastText { text } => {
-                        hub.broadcast_cmd(OutboundCmd::Text(Utf8Bytes::from(text)), None);
-                    }
-                    BusPayload::DisconnectRoom {
-                        room,
-                        except_room,
-                        code,
-                        reason,
-                    } => {
-                        let close = code.map(|c| (c, reason.unwrap_or_default()));
-                        hub.disconnect_room(&room, except_room.as_deref(), close);
-                    }
-                }
-            }
-        }
-    });
-
-    vec![pub_handle, sub_handle]
+    // Connections saw the same shutdown signal and are closing; give them a moment, then abort
+    // the rest so nothing outlives `close()`.
+    let _ = tokio::time::timeout(SHUTDOWN_GRACE, async {
+        while connections.join_next().await.is_some() {}
+    })
+    .await;
+    connections.abort_all();
+    while connections.join_next().await.is_some() {}
 }
 
 /// High-throughput, low-RAM RFC 6455 WebSocket server with rooms, heartbeats,
@@ -529,10 +257,9 @@ pub struct WsServer {
     node_id: String,
     hub: Arc<Hub>,
     pub_tx: Option<mpsc::Sender<String>>,
+    bus_stats: Arc<BusStats>,
     shutdown_tx: watch::Sender<bool>,
     handles: Mutex<Vec<tokio::task::JoinHandle<()>>>,
-    active_tasks: Arc<AtomicUsize>,
-    all_closed: Arc<Notify>,
 }
 
 impl Drop for WsServer {
@@ -543,410 +270,206 @@ impl Drop for WsServer {
 
 #[napi]
 impl WsServer {
-    /// Bind and start the WebSocket server. Throws immediately if the port cannot be bound.
+    /// Bind and start the WebSocket server. Throws immediately if the port cannot be bound or an
+    /// option is invalid.
+    ///
+    /// `onError` receives background failures (Redis bus, failed TLS handshakes, accept errors) as
+    /// `Error` objects with a `code`; the same error is reported at most once every 5 seconds.
     #[napi(factory, catch_unwind)]
     pub fn start(
         env: Env,
         options: WsServerOptions,
         #[napi(ts_arg_type = "(event: WsEvent) => Promise<unknown> | unknown")]
         on_event: JsFunction,
+        #[napi(ts_arg_type = "(error: Error & { code: string }) => void")] on_error: Option<
+            JsFunction,
+        >,
     ) -> Result<Self> {
-        if options.port > u16::MAX as u32 {
-            return Err(Error::from_reason(format!(
-                "Invalid port {}: must be 0..=65535",
-                options.port
-            )));
-        }
-
         let host = options.host.as_deref().unwrap_or(DEFAULT_HOST);
-        let bind_addr = format!("{host}:{}", options.port);
-        let std_listener = StdTcpListener::bind(&bind_addr)
-            .map_err(|e| Error::from_reason(format!("Failed to bind {bind_addr}: {e}")))?;
-        std_listener
-            .set_nonblocking(true)
-            .map_err(|e| Error::from_reason(format!("Failed to set non-blocking listener: {e}")))?;
-        let local_addr = std_listener
-            .local_addr()
-            .map_err(|e| Error::from_reason(format!("Failed to read bound address: {e}")))?;
-        let bound_port = u32::from(local_addr.port());
-        let address = local_addr.to_string();
+        let bound = bind(host, options.port)?;
 
-        // Validate Redis URL eagerly before spawning if provided.
+        let tls = options
+            .tls
+            .as_ref()
+            .map(|t| tls::build_acceptor(pem_bytes(&t.cert), pem_bytes(&t.key)))
+            .transpose()?;
+
         if let Some(ref url) = options.redis_url {
             redis::Client::open(url.as_str())
                 .map_err(|e| Error::from_reason(format!("Invalid redisUrl: {e}")))?;
         }
 
-        // Wrap user handler so synchronous throws & async rejections never crash Node
-        // while preserving exact FIFO delivery order for synchronous handlers.
-        let wrapper_factory: JsFunction = env
-            .run_script(
-                "((fn) => (ev) => { try { const r = fn(ev); if (r && typeof r.then === 'function') { r.then(undefined, (err) => console.error('[ferro-js/ws] Unhandled handler error:', err)); } } catch (err) { console.error('[ferro-js/ws] Unhandled handler error:', err); } })",
-            )
-            .map_err(|e| Error::from_reason(format!("Failed to wrap event handler: {e}")))?;
-        let wrapped: JsFunction = wrapper_factory.call(None, &[on_event])?.try_into()?;
+        let slow_policy = match options.slow_consumer.as_deref() {
+            None | Some("close") => SlowPolicy::Close,
+            Some("drop") => SlowPolicy::Drop,
+            Some(other) => {
+                return Err(Error::from_reason(format!(
+                    "Invalid slowConsumer '{other}': use 'close' or 'drop'"
+                )))
+            }
+        };
+        let protocols = options.protocols.unwrap_or_default();
+        if let Some(bad) = protocols.iter().find(|p| !is_valid_protocol_token(p)) {
+            return Err(Error::from_reason(format!(
+                "Invalid protocol '{bad}': a Sec-WebSocket-Protocol token may only contain letters, digits and !#$%&'*+-.^_`|~"
+            )));
+        }
 
-        let tsfn: ThreadsafeFunction<WsEvent, ErrorStrategy::Fatal> =
-            wrapped.create_threadsafe_function(0, |ctx| Ok(vec![ctx.value]))?;
-        let tsfn = Arc::new(tsfn);
+        let on_event: JsFunction = wrap_handler(&env, on_event)?;
+        let events =
+            Events::new(on_event.create_threadsafe_function(0, |ctx| Ok(vec![ctx.value]))?);
+        let on_error: Option<ErrorFn> = on_error
+            .map(|f| -> Result<ErrorFn> {
+                wrap_error_handler(&env, f)?.create_threadsafe_function(
+                    0,
+                    |ctx: ThreadSafeCallContext<CodedError>| {
+                        Ok(vec![ctx.value.to_js_object(&ctx.env)?.into_unknown()])
+                    },
+                )
+            })
+            .transpose()?;
+        let reporter = Arc::new(Reporter::new(on_error));
 
-        let expected_path = options
-            .path
-            .as_deref()
-            .map(|p| normalize_path(p).to_owned());
-        let allowed_origins: Option<Arc<HashSet<String>>> = options
-            .allowed_origins
-            .map(|list| Arc::new(list.into_iter().collect()));
-        let max_message_bytes = options
-            .max_message_bytes
-            .map(|v| (v as usize).max(1024))
-            .unwrap_or(DEFAULT_MAX_MESSAGE_BYTES);
-        let max_connections = options
-            .max_connections
-            .map(|v| (v as usize).max(1))
-            .unwrap_or(DEFAULT_MAX_CONNECTIONS);
-        let send_queue_size = options
-            .send_queue_size
-            .map(|v| (v as usize).clamp(8, 16_384))
-            .unwrap_or(DEFAULT_SEND_QUEUE_SIZE);
+        let max_message_bytes = clamp_u32(
+            options.max_message_bytes,
+            MIN_MAX_MESSAGE_BYTES,
+            u32::MAX as usize,
+            DEFAULT_MAX_MESSAGE_BYTES,
+        );
+        let max_connections = clamp_u32(
+            options.max_connections,
+            1,
+            u32::MAX as usize,
+            DEFAULT_MAX_CONNECTIONS,
+        );
         let ping_interval_ms = options
             .ping_interval_ms
-            .map(u64::from)
-            .unwrap_or(DEFAULT_PING_INTERVAL_MS);
+            .map_or(DEFAULT_PING_INTERVAL_MS, u64::from);
         let ping_timeout_ms = options
             .ping_timeout_ms
-            .map(|v| u64::from(v.max(500)))
-            .unwrap_or(DEFAULT_PING_TIMEOUT_MS);
+            .map_or(DEFAULT_PING_TIMEOUT_MS, |v| {
+                u64::from(v).max(MIN_PING_TIMEOUT_MS)
+            });
+
+        let mut ws_config = WebSocketConfig::default();
+        ws_config.max_message_size = Some(max_message_bytes);
+        ws_config.max_frame_size = Some(max_message_bytes);
 
         let hub = Arc::new(Hub::new());
+        let ctx = Arc::new(Ctx {
+            cfg: ConnConfig {
+                path: expected_path(options.path.as_deref()),
+                origins: options.allowed_origins.map(OriginRules::new),
+                protocols,
+                ws: ws_config,
+                handshake_timeout: Duration::from_millis(clamp_u32(
+                    options.handshake_timeout_ms,
+                    100,
+                    u32::MAX as usize,
+                    DEFAULT_HANDSHAKE_TIMEOUT_MS as usize,
+                ) as u64),
+                send_timeout: Duration::from_millis(clamp_u32(
+                    options.send_timeout_ms,
+                    100,
+                    u32::MAX as usize,
+                    DEFAULT_SEND_TIMEOUT_MS as usize,
+                ) as u64),
+                send_queue_size: clamp_u32(
+                    options.send_queue_size,
+                    MIN_SEND_QUEUE_SIZE,
+                    MAX_SEND_QUEUE_SIZE,
+                    DEFAULT_SEND_QUEUE_SIZE,
+                ),
+                slow_policy,
+                max_inflight: clamp_u32(
+                    options.max_in_flight_messages,
+                    1,
+                    MAX_MAX_INFLIGHT,
+                    DEFAULT_MAX_INFLIGHT,
+                ),
+                ping_interval: (ping_interval_ms > 0)
+                    .then(|| Duration::from_millis(ping_interval_ms)),
+                ping_timeout: Duration::from_millis(ping_timeout_ms),
+            },
+            hub: hub.clone(),
+            events,
+            reporter: reporter.clone(),
+            tls,
+        });
+
         let node_id = Uuid::new_v4().to_string();
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let bus_stats = Arc::new(BusStats::default());
 
         let mut handles = Vec::new();
-        let pub_tx = if let Some(redis_url) = options.redis_url {
-            let (tx, rx) = mpsc::channel::<String>(4096);
-            let channel = options
-                .redis_channel
-                .unwrap_or_else(|| DEFAULT_REDIS_CHANNEL.to_owned());
-            let bus_handles = spawn_redis_bus(
-                redis_url,
-                channel,
-                node_id.clone(),
+        let pub_tx = options.redis_url.map(|url| {
+            let (tx, rx) = mpsc::channel::<String>(BUS_QUEUE);
+            handles.extend(spawn_redis_bus(
+                BusConfig {
+                    url,
+                    channel: options
+                        .redis_channel
+                        .unwrap_or_else(|| DEFAULT_REDIS_CHANNEL.to_owned()),
+                    node_id: node_id.clone(),
+                },
                 hub.clone(),
                 rx,
                 shutdown_rx.clone(),
-            );
-            handles.extend(bus_handles);
-            Some(tx)
-        } else {
-            None
-        };
-
-        let accept_hub = hub.clone();
-        let mut accept_shutdown = shutdown_rx.clone();
-        let accept_tsfn = tsfn.clone();
-        let active_tasks = Arc::new(AtomicUsize::new(0));
-        let all_closed = Arc::new(Notify::new());
-        let accept_active = active_tasks.clone();
-        let accept_closed = all_closed.clone();
-
-        let accept_handle = napi::bindgen_prelude::spawn(async move {
-            let Ok(listener) = TcpListener::from_std(std_listener) else {
-                return;
-            };
-
-            let mut ws_config = WebSocketConfig::default();
-            ws_config.max_message_size = Some(max_message_bytes);
-            ws_config.max_frame_size = Some(max_message_bytes);
-
-            loop {
-                let accepted = tokio::select! {
-                    _ = accept_shutdown.changed() => break,
-                    res = listener.accept() => res,
-                };
-
-                let Ok((stream, _peer)) = accepted else {
-                    continue;
-                };
-                let _ = stream.set_nodelay(true);
-
-                let conn_hub = accept_hub.clone();
-                let conn_tsfn = accept_tsfn.clone();
-                let mut conn_shutdown = accept_shutdown.clone();
-                let conn_expected_path = expected_path.clone();
-                let conn_allowed_origins = allowed_origins.clone();
-                let conn_active = accept_active.clone();
-                let conn_closed = accept_closed.clone();
-                conn_active.fetch_add(1, Ordering::AcqRel);
-
-                tokio::spawn(async move {
-                    struct TaskGuard {
-                        active: Arc<AtomicUsize>,
-                        notify: Arc<Notify>,
-                    }
-                    impl Drop for TaskGuard {
-                        fn drop(&mut self) {
-                            if self.active.fetch_sub(1, Ordering::AcqRel) == 1 {
-                                self.notify.notify_waiters();
-                            }
-                        }
-                    }
-                    let _task_guard = TaskGuard {
-                        active: conn_active,
-                        notify: conn_closed,
-                    };
-                    let mut captured_path = String::new();
-                    let mut captured_query = HashMap::new();
-                    let mut captured_headers = HashMap::new();
-
-                    let handshake_res = accept_hdr_async_with_config(
-                        stream,
-                        |req: &Request,
-                         resp: Response|
-                         -> std::result::Result<Response, ErrorResponse> {
-                            if conn_hub.connection_count() >= max_connections {
-                                let err = tokio_tungstenite::tungstenite::http::Response::builder()
-                                    .status(503)
-                                    .body(Some("Server at max connections".to_owned()))
-                                    .unwrap();
-                                return Err(err);
-                            }
-
-                            let req_path = req.uri().path();
-                            if let Some(ref expected) = conn_expected_path {
-                                if normalize_path(req_path) != expected.as_str() {
-                                    let err =
-                                        tokio_tungstenite::tungstenite::http::Response::builder()
-                                            .status(404)
-                                            .body(Some("Not Found".to_owned()))
-                                            .unwrap();
-                                    return Err(err);
-                                }
-                            }
-
-                            if let Some(ref origins) = conn_allowed_origins {
-                                let origin_ok = req
-                                    .headers()
-                                    .get("origin")
-                                    .and_then(|v| v.to_str().ok())
-                                    .is_some_and(|o| origins.contains(o));
-                                if !origin_ok {
-                                    let err =
-                                        tokio_tungstenite::tungstenite::http::Response::builder()
-                                            .status(403)
-                                            .body(Some("Origin not allowed".to_owned()))
-                                            .unwrap();
-                                    return Err(err);
-                                }
-                            }
-
-                            captured_path = req_path.to_owned();
-                            captured_query = parse_query(req.uri().query());
-                            for (name, val) in req.headers() {
-                                if let Ok(v) = val.to_str() {
-                                    captured_headers.insert(name.as_str().to_owned(), v.to_owned());
-                                }
-                            }
-                            Ok(resp)
-                        },
-                        Some(ws_config),
-                    )
-                    .await;
-
-                    let Ok(ws_stream) = handshake_res else {
-                        return;
-                    };
-
-                    let socket_id = Uuid::new_v4().to_string();
-                    let (tx, mut rx) = mpsc::channel::<OutboundCmd>(send_queue_size);
-                    conn_hub.register(socket_id.clone(), tx);
-
-                    let _ = conn_tsfn.call(
-                        WsEvent {
-                            kind: "open".to_owned(),
-                            socket_id: socket_id.clone(),
-                            path: Some(captured_path),
-                            query: Some(captured_query),
-                            headers: Some(captured_headers),
-                            text: None,
-                            binary: None,
-                            code: None,
-                            reason: None,
-                        },
-                        ThreadsafeFunctionCallMode::NonBlocking,
-                    );
-
-                    let (mut sink, mut stream) = ws_stream.split();
-                    let mut close_code: Option<u32> = None;
-                    let mut close_reason: Option<String> = None;
-
-                    let heartbeat_enabled = ping_interval_ms > 0;
-                    let mut ping_ticker =
-                        tokio::time::interval(Duration::from_millis(if heartbeat_enabled {
-                            ping_interval_ms
-                        } else {
-                            3_600_000
-                        }));
-                    ping_ticker.tick().await; // skip immediate tick
-                    let mut last_activity = Instant::now();
-                    let max_idle = Duration::from_millis(ping_interval_ms + ping_timeout_ms);
-
-                    loop {
-                        tokio::select! {
-                            _ = conn_shutdown.changed() => {
-                                let _ = sink.send(Message::Close(Some(CloseFrame {
-                                    code: CloseCode::Away,
-                                    reason: Utf8Bytes::from_static("Server shutting down"),
-                                }))).await;
-                                close_code = Some(1001);
-                                close_reason = Some("Server shutting down".to_owned());
-                                break;
-                            }
-                            _ = ping_ticker.tick(), if heartbeat_enabled => {
-                                if last_activity.elapsed() > max_idle {
-                                    let _ = sink.send(Message::Close(Some(CloseFrame {
-                                        code: CloseCode::Policy,
-                                        reason: Utf8Bytes::from_static("Ping timeout"),
-                                    }))).await;
-                                    close_code = Some(1008);
-                                    close_reason = Some("Ping timeout".to_owned());
-                                    break;
-                                }
-                                if sink.send(Message::Ping(Bytes::new())).await.is_err() {
-                                    break;
-                                }
-                            }
-                            cmd = rx.recv() => {
-                                match cmd {
-                                    Some(OutboundCmd::Text(t)) => {
-                                        if sink.send(Message::Text(t)).await.is_err() {
-                                            break;
-                                        }
-                                    }
-                                    Some(OutboundCmd::Binary(b)) => {
-                                        if sink.send(Message::Binary(b)).await.is_err() {
-                                            break;
-                                        }
-                                    }
-                                    Some(OutboundCmd::Close(frame_info)) => {
-                                        let frame = frame_info.map(|(code, reason)| {
-                                            close_code = Some(u32::from(code));
-                                            close_reason = Some(reason.clone());
-                                            CloseFrame {
-                                                code: CloseCode::from(code),
-                                                reason: Utf8Bytes::from(reason),
-                                            }
-                                        });
-                                        let _ = sink.send(Message::Close(frame)).await;
-                                        break;
-                                    }
-                                    None => break,
-                                }
-                            }
-                            incoming = stream.next() => {
-                                match incoming {
-                                    Some(Ok(Message::Text(txt))) => {
-                                        last_activity = Instant::now();
-                                        let _ = conn_tsfn.call(
-                                            WsEvent {
-                                                kind: "message".to_owned(),
-                                                socket_id: socket_id.clone(),
-                                                path: None,
-                                                query: None,
-                                                headers: None,
-                                                text: Some(txt.to_string()),
-                                                binary: None,
-                                                code: None,
-                                                reason: None,
-                                            },
-                                            ThreadsafeFunctionCallMode::NonBlocking,
-                                        );
-                                    }
-                                    Some(Ok(Message::Binary(bin))) => {
-                                        last_activity = Instant::now();
-                                        let _ = conn_tsfn.call(
-                                            WsEvent {
-                                                kind: "message".to_owned(),
-                                                socket_id: socket_id.clone(),
-                                                path: None,
-                                                query: None,
-                                                headers: None,
-                                                text: None,
-                                                binary: Some(Buffer::from(bin.to_vec())),
-                                                code: None,
-                                                reason: None,
-                                            },
-                                            ThreadsafeFunctionCallMode::NonBlocking,
-                                        );
-                                    }
-                                    Some(Ok(Message::Ping(payload))) => {
-                                        last_activity = Instant::now();
-                                        if sink.send(Message::Pong(payload)).await.is_err() {
-                                            break;
-                                        }
-                                    }
-                                    Some(Ok(Message::Pong(_))) => {
-                                        last_activity = Instant::now();
-                                    }
-                                    Some(Ok(Message::Close(frame))) => {
-                                        if let Some(f) = frame {
-                                            close_code = Some(u32::from(u16::from(f.code)));
-                                            close_reason = Some(f.reason.to_string());
-                                        }
-                                        let _ = sink.send(Message::Close(None)).await;
-                                        break;
-                                    }
-                                    Some(Ok(Message::Frame(_))) => {}
-                                    Some(Err(_)) | None => break,
-                                }
-                            }
-                        }
-                    }
-
-                    conn_hub.unregister(&socket_id);
-                    let _ = conn_tsfn.call(
-                        WsEvent {
-                            kind: "close".to_owned(),
-                            socket_id,
-                            path: None,
-                            query: None,
-                            headers: None,
-                            text: None,
-                            binary: None,
-                            code: close_code,
-                            reason: close_reason,
-                        },
-                        ThreadsafeFunctionCallMode::NonBlocking,
-                    );
-                });
-            }
+                bus_stats.clone(),
+                reporter,
+            ));
+            tx
         });
 
-        handles.push(accept_handle);
+        handles.push(napi::bindgen_prelude::spawn(accept_loop(
+            bound.listener,
+            ctx,
+            max_connections,
+            shutdown_rx,
+        )));
 
         Ok(Self {
-            port: bound_port,
-            address,
+            port: bound.port,
+            address: bound.address,
             node_id,
             hub,
             pub_tx,
+            bus_stats,
             shutdown_tx,
             handles: Mutex::new(handles),
-            active_tasks,
-            all_closed,
         })
     }
 
-    fn publish_bus(&self, payload: BusPayload) {
-        if let Some(ref tx) = self.pub_tx {
-            let env = BusEnvelope {
-                origin: self.node_id.clone(),
-                payload,
-            };
-            if let Ok(json) = serde_json::to_string(&env) {
-                let _ = tx.try_send(json);
-            }
+    /// Publish to the other instances. The payload is only built when the Redis bus is on.
+    fn publish_bus(&self, payload: impl FnOnce() -> BusPayload) {
+        let Some(tx) = &self.pub_tx else {
+            return;
+        };
+        let envelope = BusEnvelope {
+            origin: self.node_id.clone(),
+            payload: payload(),
+        };
+        let queued = serde_json::to_string(&envelope)
+            .ok()
+            .is_some_and(|json| tx.try_send(json).is_ok());
+        if !queued {
+            self.bus_stats.drop_one();
         }
+    }
+
+    /// Deliver to a socket on this instance, or hand the message to the other instances when the
+    /// id is not local and the Redis bus is on.
+    fn send_text_or_forward(&self, socket_id: String, text: Utf8Bytes) -> bool {
+        if self.hub.send_cmd(&socket_id, Outbound::Text(text.clone())) {
+            return true;
+        }
+        if !self.hub.has_socket(&socket_id) {
+            self.publish_bus(|| BusPayload::SocketText {
+                socket_id,
+                text: text.to_string(),
+            });
+        }
+        false
     }
 
     /// Actual TCP port the server is listening on (useful when `port: 0` was passed).
@@ -961,6 +484,7 @@ impl WsServer {
         self.address.clone()
     }
 
+    /// Sockets connected to this instance (completed handshakes only).
     #[napi(catch_unwind)]
     pub fn connection_count(&self) -> u32 {
         self.hub.connection_count() as u32
@@ -969,6 +493,13 @@ impl WsServer {
     #[napi(catch_unwind)]
     pub fn room_count(&self) -> u32 {
         self.hub.room_count() as u32
+    }
+
+    /// Messages for other instances that were not published to Redis (bus queue full, or Redis
+    /// unreachable after one reconnect). Always `0` without `redisUrl`.
+    #[napi(catch_unwind)]
+    pub fn dropped_bus_messages(&self) -> f64 {
+        self.bus_stats.dropped.load(Ordering::Relaxed) as f64
     }
 
     #[napi(catch_unwind)]
@@ -992,109 +523,153 @@ impl WsServer {
     }
 
     #[napi(catch_unwind)]
-    pub fn set_meta(&self, socket_id: String, key: String, value: serde_json::Value) -> bool {
-        self.hub.set_meta(&socket_id, key, value)
+    pub fn set_meta(
+        &self,
+        socket_id: String,
+        key: String,
+        #[napi(ts_arg_type = "any")] value: Json,
+    ) -> bool {
+        self.hub.set_meta(&socket_id, key, value.0)
     }
 
     #[napi(catch_unwind)]
-    pub fn get_meta(&self, socket_id: String, key: String) -> Option<serde_json::Value> {
-        self.hub.get_meta(&socket_id, &key)
+    pub fn get_meta(&self, socket_id: String, key: String) -> Option<Json> {
+        self.hub.get_meta(&socket_id, &key).map(Json)
     }
 
     /// Return all locally connected sockets currently in `room` along with their rooms & metadata.
     #[napi(catch_unwind)]
     pub fn get_room_clients(&self, room: String) -> Vec<WsClientSnapshot> {
-        self.hub.get_room_clients(&room)
+        self.hub
+            .get_room_clients(&room)
+            .into_iter()
+            .map(|c| WsClientSnapshot {
+                id: c.id,
+                rooms: c.rooms,
+                meta: c.meta,
+            })
+            .collect()
     }
 
-    /// Send a JSON `{ event, data }` message to a single socket.
+    /// Send a JSON `{ event, data }` message to a single socket. Returns `true` when it was queued
+    /// on this instance. With `redisUrl`, an id that is not connected here is forwarded to the
+    /// other instances (fire and forget) and `false` is returned.
     #[napi(catch_unwind)]
-    pub fn send(&self, socket_id: String, event: String, data: serde_json::Value) -> Result<bool> {
-        let encoded = encode_event_envelope(&event, &data)?;
-        Ok(self.hub.send_cmd(&socket_id, OutboundCmd::Text(encoded)))
+    pub fn send(
+        &self,
+        socket_id: String,
+        event: String,
+        #[napi(ts_arg_type = "any")] data: Json,
+    ) -> Result<bool> {
+        let encoded = encode_event_envelope(&event, &data.0)?;
+        Ok(self.send_text_or_forward(socket_id, encoded))
     }
 
-    /// Send a raw UTF-8 text frame to a single socket.
+    /// Send a raw UTF-8 text frame to a single socket (forwarded to other instances like `send`).
     #[napi(catch_unwind)]
     pub fn send_text(&self, socket_id: String, text: String) -> bool {
-        self.hub
-            .send_cmd(&socket_id, OutboundCmd::Text(Utf8Bytes::from(text)))
+        self.send_text_or_forward(socket_id, Utf8Bytes::from(text))
     }
 
-    /// Send a raw binary frame to a single socket.
+    /// Send a raw binary frame to a single socket on this instance (binary frames are not
+    /// forwarded through Redis).
     #[napi(catch_unwind)]
     pub fn send_binary(&self, socket_id: String, data: Buffer) -> bool {
-        self.hub
-            .send_cmd(&socket_id, OutboundCmd::Binary(Bytes::from(data.to_vec())))
+        self.hub.send_cmd(
+            &socket_id,
+            Outbound::Binary(bytes::Bytes::copy_from_slice(data.as_ref())),
+        )
     }
 
-    /// Emit a JSON `{ event, data }` message to all sockets in `room` (and across Redis replicas if enabled).
+    /// Emit a JSON `{ event, data }` message to all sockets in `room`, and to the other instances
+    /// when `redisUrl` is set. The returned count only includes sockets on this instance.
     #[napi(catch_unwind)]
     pub fn emit_to_room(
         &self,
         room: String,
         event: String,
-        data: serde_json::Value,
+        #[napi(ts_arg_type = "any")] data: Json,
     ) -> Result<u32> {
-        let encoded = encode_event_envelope(&event, &data)?;
+        let encoded = encode_event_envelope(&event, &data.0)?;
         let count = self
             .hub
-            .send_to_room(&room, OutboundCmd::Text(encoded.clone()));
-        self.publish_bus(BusPayload::RoomText {
+            .send_to_room(&room, Outbound::Text(encoded.clone()));
+        self.publish_bus(|| BusPayload::RoomText {
             room,
             text: encoded.to_string(),
         });
         Ok(count)
     }
 
-    /// Send a raw UTF-8 text frame to all sockets in `room` (and across Redis replicas if enabled).
+    /// Send a raw UTF-8 text frame to all sockets in `room`, and to the other instances when
+    /// `redisUrl` is set. The returned count only includes sockets on this instance.
     #[napi(catch_unwind)]
     pub fn send_text_to_room(&self, room: String, text: String) -> u32 {
-        let utf8 = Utf8Bytes::from(text.clone());
-        let count = self.hub.send_to_room(&room, OutboundCmd::Text(utf8));
-        self.publish_bus(BusPayload::RoomText { room, text });
+        let count = self
+            .hub
+            .send_to_room(&room, Outbound::Text(Utf8Bytes::from(text.clone())));
+        self.publish_bus(|| BusPayload::RoomText { room, text });
         count
     }
 
-    /// Broadcast a JSON `{ event, data }` message to all connected sockets (optionally excluding one socket).
+    /// Broadcast a JSON `{ event, data }` message to all connected sockets (optionally excluding
+    /// one socket), and to the other instances when `redisUrl` is set. The returned count only
+    /// includes sockets on this instance.
     #[napi(catch_unwind)]
     pub fn broadcast(
         &self,
         event: String,
-        data: serde_json::Value,
+        #[napi(ts_arg_type = "any")] data: Json,
         except_socket_id: Option<String>,
     ) -> Result<u32> {
-        let encoded = encode_event_envelope(&event, &data)?;
-        let count = self.hub.broadcast_cmd(
-            OutboundCmd::Text(encoded.clone()),
-            except_socket_id.as_deref(),
-        );
-        self.publish_bus(BusPayload::BroadcastText {
+        let encoded = encode_event_envelope(&event, &data.0)?;
+        let count = self
+            .hub
+            .broadcast_cmd(Outbound::Text(encoded.clone()), except_socket_id.as_deref());
+        self.publish_bus(|| BusPayload::BroadcastText {
             text: encoded.to_string(),
         });
         Ok(count)
     }
 
-    /// Broadcast a raw UTF-8 text frame to all connected sockets.
+    /// Broadcast a raw UTF-8 text frame to all connected sockets (see `broadcast` for the count).
     #[napi(catch_unwind)]
     pub fn broadcast_text(&self, text: String, except_socket_id: Option<String>) -> u32 {
-        let utf8 = Utf8Bytes::from(text.clone());
-        let count = self
-            .hub
-            .broadcast_cmd(OutboundCmd::Text(utf8), except_socket_id.as_deref());
-        self.publish_bus(BusPayload::BroadcastText { text });
+        let count = self.hub.broadcast_cmd(
+            Outbound::Text(Utf8Bytes::from(text.clone())),
+            except_socket_id.as_deref(),
+        );
+        self.publish_bus(|| BusPayload::BroadcastText { text });
         count
     }
 
-    /// Gracefully disconnect a single socket with an optional RFC 6455 close code & reason.
+    /// Close a single socket after the messages already queued for it. `code` must be 1000-1003,
+    /// 1007-1014 or 3000-4999 (otherwise this throws); `reason` is cut to 123 bytes. Returns `true`
+    /// when the socket is connected to this instance. With `redisUrl`, an id that is not local is
+    /// forwarded to the other instances (fire and forget).
     #[napi(catch_unwind)]
-    pub fn disconnect(&self, socket_id: String, code: Option<u32>, reason: Option<String>) -> bool {
-        let close = code.map(|c| (c.min(u16::MAX as u32) as u16, reason.unwrap_or_default()));
-        self.hub.send_cmd(&socket_id, OutboundCmd::Close(close))
+    pub fn disconnect(
+        &self,
+        socket_id: String,
+        code: Option<u32>,
+        reason: Option<String>,
+    ) -> Result<bool> {
+        let close = close_frame(code, reason)?;
+        if self.hub.has_socket(&socket_id) {
+            self.hub.send_cmd(&socket_id, Outbound::Close(close));
+            return Ok(true);
+        }
+        self.publish_bus(|| BusPayload::DisconnectSocket {
+            socket_id,
+            code: close.as_ref().map(|c| c.0),
+            reason: close.map(|c| c.1),
+        });
+        Ok(false)
     }
 
-    /// Gracefully disconnect all sockets in `room` (optionally excluding `exceptRoom`),
-    /// propagating across all Redis Pub/Sub replicas when enabled.
+    /// Close all sockets in `room` (optionally excluding `exceptRoom`), on every instance when
+    /// `redisUrl` is set. Codes are validated as in `disconnect`. The returned count only
+    /// includes sockets on this instance.
     #[napi(catch_unwind)]
     pub fn disconnect_room(
         &self,
@@ -1102,22 +677,22 @@ impl WsServer {
         except_room: Option<String>,
         code: Option<u32>,
         reason: Option<String>,
-    ) -> u32 {
-        let code_u16 = code.map(|c| c.min(u16::MAX as u32) as u16);
-        let close = code_u16.map(|c| (c, reason.clone().unwrap_or_default()));
+    ) -> Result<u32> {
+        let close = close_frame(code, reason)?;
         let count = self
             .hub
-            .disconnect_room(&room, except_room.as_deref(), close);
-        self.publish_bus(BusPayload::DisconnectRoom {
+            .disconnect_room(&room, except_room.as_deref(), close.clone());
+        self.publish_bus(|| BusPayload::DisconnectRoom {
             room,
             except_room,
-            code: code_u16,
-            reason,
+            code: close.as_ref().map(|c| c.0),
+            reason: close.map(|c| c.1),
         });
-        count
+        Ok(count)
     }
 
-    /// Gracefully close all active connections, stop accepting new ones, and shut down Redis Pub/Sub.
+    /// Close all connections (1001), stop accepting new ones and shut down the Redis bus. Waits up
+    /// to 3 seconds for the close handshakes, then drops whatever is left.
     #[napi(catch_unwind)]
     pub async fn close(&self) -> Result<()> {
         let _ = self.shutdown_tx.send(true);
@@ -1127,17 +702,6 @@ impl WsServer {
         };
         for h in handles {
             let _ = h.await;
-        }
-        // Wait briefly for in-flight connection tasks to flush Close(1001) and drop their TSFN refs.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-        while self.active_tasks.load(Ordering::Acquire) > 0 {
-            let notified = self.all_closed.notified();
-            if self.active_tasks.load(Ordering::Acquire) == 0 {
-                break;
-            }
-            if tokio::time::timeout_at(deadline, notified).await.is_err() {
-                break;
-            }
         }
         Ok(())
     }
