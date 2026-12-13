@@ -90,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Keep in sync with "engines" in packages/*/package.json.
+        # Keep in sync with "engines" in packages/*/package.json (ws needs >= 22; skipped below).
         node: [18, 20, 22]
     steps:
       - uses: actions/checkout@v7
@@ -146,8 +146,14 @@ jobs:
         shell: bash
         env:
           PKGS: ${{ steps.changed.outputs.packages }}
+          NODE_MAJOR: ${{ matrix.node }}
         run: |
           for pkg in $PKGS; do
+            # ws requires Node >= 22 (its tests use the global WebSocket client).
+            if [ "$pkg" = "ws" ] && [ "$NODE_MAJOR" -lt 22 ]; then
+              echo "==> Skipping packages/ws on Node $NODE_MAJOR (requires >= 22)"
+              continue
+            fi
             echo "==> Building & testing packages/$pkg"
             pnpm --filter "./packages/$pkg" build
             pnpm --filter "./packages/$pkg" test

@@ -214,7 +214,9 @@ test('restrictToBaseOrigin blocks other origins and cross-origin redirects', asy
 test('error messages never contain credentials or query strings', async () => {
   const client = new HttpClient({ timeoutMs: 2000, connectTimeoutMs: 500 });
   await assert.rejects(client.get('http://user:hunter2@127.0.0.1:1/path?token=SECRET#frag'), (e) => {
-    assert.match(e.code, /^HTTP_(CONNECT|REQUEST)$/);
+    // Windows retries a refused connect until the connect timeout, so it reports a timeout.
+    const expected = process.platform === 'win32' ? /^HTTP_(CONNECT|REQUEST|TIMEOUT)$/ : /^HTTP_(CONNECT|REQUEST)$/;
+    assert.match(e.code, expected);
     assert.doesNotMatch(e.message, /hunter2|SECRET|user:|frag/);
     assert.match(e.message, /127\.0\.0\.1:1\/path/);
     return true;

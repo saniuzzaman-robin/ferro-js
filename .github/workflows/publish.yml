@@ -140,6 +140,10 @@ jobs:
           echo "RUSTFLAGS=-C target-feature=-crt-static" >> "$GITHUB_ENV"
           # cc-rs looks for aarch64-linux-musl-gcc; musl-tools ships musl-gcc.
           echo "CC_aarch64_unknown_linux_musl=musl-gcc" >> "$GITHUB_ENV"
+          # Without these cargo links with the host glibc gcc, and the .node
+          # asks for ld-linux (missing on Alpine). Link with musl-gcc instead.
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
 
       - run: pnpm install --frozen-lockfile
 
