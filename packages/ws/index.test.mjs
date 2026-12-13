@@ -286,6 +286,59 @@ async function startEphemeralRedis() {
   };
 }
 
+// Raw RESP `CLIENT KILL TYPE normal SKIPME yes`: drops the bus publisher connection, not the subscriber.
+function killNormalRedisClients(url) {
+  const { port, hostname } = new URL(url);
+  return new Promise((resolve, reject) => {
+    const sock = net.connect(Number(port), hostname, () => {
+      sock.write('*6\r\n$6\r\nCLIENT\r\n$4\r\nKILL\r\n$4\r\nTYPE\r\n$6\r\nnormal\r\n$6\r\nSKIPME\r\n$3\r\nyes\r\n');
+    });
+    sock.once('data', () => {
+      sock.destroy();
+      resolve();
+    });
+    sock.once('error', reject);
+  });
+}
+
+test('Redis bus replaces a dead idle publisher connection without losing or duplicating messages', async (t) => {
+  const redis = await startEphemeralRedis();
+  if (!redis) {
+    t.skip('No local redis-server or REDIS_URL available');
+    return;
+  }
+  const channel = `ferrows_test_${Date.now()}_idle`;
+  const join = (server) => (ev) => {
+    if (ev.kind === 'open') server().join(ev.socketId, 'room');
+  };
+  let wsA;
+  let wsB;
+  wsA = WsServer.start({ port: 0, redisUrl: redis.url, redisChannel: channel }, join(() => wsA));
+  wsB = WsServer.start({ port: 0, redisUrl: redis.url, redisChannel: channel }, join(() => wsB));
+  try {
+    await new Promise((r) => setTimeout(r, 200));
+    const clientB = await connectWs(`ws://127.0.0.1:${wsB.port}`);
+    await waitFor(() => wsB.getRoomMembers('room').length === 1);
+
+    wsA.emitToRoom('room', 'one', 1);
+    await waitFor(() => clientB.messages.length === 1);
+
+    await new Promise((r) => setTimeout(r, 1200)); // the publisher connection is now "idle"
+    await killNormalRedisClients(redis.url);
+    await new Promise((r) => setTimeout(r, 100));
+
+    wsA.emitToRoom('room', 'two', 2);
+    await waitFor(() => clientB.messages.length === 2);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(clientB.messages.length, 2, 'each message is delivered exactly once');
+    assert.equal(wsA.droppedBusMessages(), 0);
+  } finally {
+    await wsA.close();
+    await wsB.close();
+    await redis.stop();
+  }
+});
+
 test('WsServer cross-instance Redis Pub/Sub emitToRoom and disconnectRoom', async (t) => {
   const redis = await startEphemeralRedis();
   if (!redis) {

@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ferro_core::CodedError;
 use futures_util::StreamExt;
@@ -13,7 +13,7 @@ use crate::report::Reporter;
 
 const PUBLISH_TIMEOUT: Duration = Duration::from_secs(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const PUBLISH_ATTEMPTS: usize = 2;
+const CONNECT_ATTEMPTS: usize = 2;
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -56,7 +56,7 @@ pub struct BusConfig {
     pub node_id: String,
 }
 
-/// Counts messages the bus could not publish (full queue, Redis down after the retry).
+/// Counts messages the bus could not publish (full queue, or the publish failed or timed out).
 #[derive(Default)]
 pub struct BusStats {
     pub dropped: AtomicU64,
@@ -72,45 +72,78 @@ fn bus_error(code: &str, message: String) -> CodedError {
     CodedError::new(code, message)
 }
 
-/// Publish with one reconnect: a multiplexed connection that died while idle fails the first
-/// attempt, and the second one runs on a fresh connection.
+/// A connection used within this window is trusted without a health check.
+const HEALTH_CHECK_IDLE_AFTER: Duration = Duration::from_secs(1);
+
+struct PublishConn {
+    conn: redis::aio::MultiplexedConnection,
+    last_used: Instant,
+}
+
+/// Publish at most once. A message is never retried after `PUBLISH` was sent, because a timeout
+/// or a lost reply does not tell whether Redis delivered it. Stale connections are caught before
+/// sending instead: one that sat idle is `PING`ed first, and a failed `PING` (nothing sent yet)
+/// is followed by a reconnect. Only connecting is retried.
 async fn publish(
     client: &redis::Client,
-    conn: &mut Option<redis::aio::MultiplexedConnection>,
+    slot: &mut Option<PublishConn>,
     channel: &str,
     msg: &str,
 ) -> Result<(), String> {
-    let mut last_error = String::new();
-    for _ in 0..PUBLISH_ATTEMPTS {
-        if conn.is_none() {
-            match tokio::time::timeout(CONNECT_TIMEOUT, client.get_multiplexed_async_connection())
-                .await
-            {
-                Ok(Ok(c)) => *conn = Some(c),
-                Ok(Err(e)) => {
-                    last_error = e.to_string();
-                    continue;
-                }
-                Err(_) => {
-                    last_error = "connect timed out".to_owned();
-                    continue;
-                }
+    if let Some(c) = slot.as_mut() {
+        if c.last_used.elapsed() >= HEALTH_CHECK_IDLE_AFTER {
+            let ping: Result<Result<String, redis::RedisError>, _> =
+                tokio::time::timeout(PUBLISH_TIMEOUT, redis::cmd("PING").query_async(&mut c.conn))
+                    .await;
+            if !matches!(ping, Ok(Ok(_))) {
+                *slot = None;
             }
         }
-        let Some(c) = conn.as_mut() else { continue };
-        let result: Result<Result<i64, redis::RedisError>, _> = tokio::time::timeout(
-            PUBLISH_TIMEOUT,
-            redis::cmd("PUBLISH").arg(channel).arg(msg).query_async(c),
-        )
-        .await;
-        match result {
-            Ok(Ok(_)) => return Ok(()),
-            Ok(Err(e)) => last_error = e.to_string(),
-            Err(_) => last_error = "publish timed out".to_owned(),
-        }
-        *conn = None;
     }
-    Err(last_error)
+
+    let mut last_error = String::new();
+    for _ in 0..CONNECT_ATTEMPTS {
+        if slot.is_some() {
+            break;
+        }
+        match tokio::time::timeout(CONNECT_TIMEOUT, client.get_multiplexed_async_connection()).await
+        {
+            Ok(Ok(conn)) => {
+                *slot = Some(PublishConn {
+                    conn,
+                    last_used: Instant::now(),
+                });
+            }
+            Ok(Err(e)) => last_error = e.to_string(),
+            Err(_) => last_error = "connect timed out".to_owned(),
+        }
+    }
+    let Some(c) = slot.as_mut() else {
+        return Err(last_error);
+    };
+
+    let result: Result<Result<i64, redis::RedisError>, _> = tokio::time::timeout(
+        PUBLISH_TIMEOUT,
+        redis::cmd("PUBLISH")
+            .arg(channel)
+            .arg(msg)
+            .query_async(&mut c.conn),
+    )
+    .await;
+    match result {
+        Ok(Ok(_)) => {
+            c.last_used = Instant::now();
+            Ok(())
+        }
+        Ok(Err(e)) => {
+            *slot = None;
+            Err(e.to_string())
+        }
+        Err(_) => {
+            *slot = None;
+            Err("publish timed out".to_owned())
+        }
+    }
 }
 
 /// Apply a message published by another instance to the sockets that live here.
@@ -153,7 +186,7 @@ pub fn spawn_redis_bus(
     stats: Arc<BusStats>,
     reporter: Arc<Reporter>,
 ) -> Vec<tokio::task::JoinHandle<()>> {
-    // 1. Publisher task: reconnects on failure and retries each message once.
+    // 1. Publisher task: reconnects on failure; a message is published at most once.
     let pub_url = cfg.url.clone();
     let pub_chan = cfg.channel.clone();
     let mut pub_shutdown = shutdown_rx.clone();
@@ -163,7 +196,7 @@ pub fn spawn_redis_bus(
         let Ok(client) = redis::Client::open(pub_url) else {
             return;
         };
-        let mut conn: Option<redis::aio::MultiplexedConnection> = None;
+        let mut conn: Option<PublishConn> = None;
 
         loop {
             let msg = tokio::select! {
