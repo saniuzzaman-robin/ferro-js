@@ -438,7 +438,8 @@ test('keys share one {prefix:queue} hash tag (Redis Cluster ready)', async (t) =
     await q.enqueue('a', {}, { delayMs: 60_000 });
     await q.enqueue('b', {}, { priority: 3 });
     await q.enqueue('c', {});
-    const keys = (await r.raw('KEYS', '*')).sort();
+    // Scoped to this test's unique prefix so keys of other tests on a shared REDIS_URL don't count.
+    const keys = (await r.raw('KEYS', `*${r.prefix}*`)).sort();
     assert.ok(keys.every((k) => k.startsWith(`{${r.prefix}:tagged}:`)), keys.join(', '));
     assert.ok(keys.includes(r.key('tagged', 'wait')) && keys.includes(r.key('tagged', 'prio')) && keys.includes(r.key('tagged', 'delayed')));
   });
@@ -827,7 +828,8 @@ test('a job held by a stuck worker is recovered and finished by the other worker
     const doneBy = [];
     const events = [];
     // Worker A claims the job and never finishes (as if its process froze).
-    r.worker('crash', async () => new Promise(() => {}), { concurrency: 1, lockDurationMs: 1000 });
+    // Either worker's maintenance loop may be the one that recovers the job, so both report events.
+    r.worker('crash', async () => new Promise(() => {}), { concurrency: 1, lockDurationMs: 1000, onEvent: (e) => events.push(e) });
     const id = await q.enqueue('job', {}, { attempts: 3 });
     await waitFor(async () => (await q.getCounts()).active === 1);
 
